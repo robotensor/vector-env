@@ -285,8 +285,9 @@ errors = harness.check_claim(scene, claim, limits)   # [] = it adds up, else wha
 `limits` is `{time_limit_s, picks, max_rows, tick_s, control_hz}` (per pick), optionally `score` (the score
 settings, else env.yaml's). A claim has `scene_id`, `outcome`, `success`, `error`, `infra`, `action_hash`,
 `rows_sent`, `t`, `tick`, `outs`, `out_parts`, `tcp_path_m`, `joint_path_rad`, `crate_hits`, `target_class`, `score`,
-`expert_s`, `wall_s`, and for a pile scene `picks` (each `pick`, `target`, `target_class`, `outcome`, `t`, `tick`,
-`outs`, `out_parts`, `tcp_path_m`, `joint_path_rad`, `crate_hits`, `score`, `expert_s`, `action_hash`, `rows_sent`),
+`expert_s`, `expert_cpu_s`, `wall_s`, and for a pile scene `picks` (each `pick`, `target`, `target_class`, `outcome`, `t`, `tick`,
+`outs`, `out_parts`, `tcp_path_m`, `joint_path_rad`, `crate_hits`, `score`, `expert_s`, `expert_cpu_s`, `action_hash`,
+`rows_sent`),
 `picks_planned`, `successes`. A claim has no `ctrl`, `n`, `act_rows` or `dropped_ctrl`: no action rows. The proof of
 the actions is the FNV-1a hash of the rows sent: the scene's `action_hash` and, per pick, `action_hash` and
 `rows_sent` (the rows the expert sent while that pick was current, including the rows dropped after its verdict).
@@ -363,7 +364,7 @@ vector-sim README for their rules). The harness adds two groups (`rules.EXPERT_O
 | outcome | `infra` | meaning |
 |---|---|---|
 | `expert_error` | no | the expert broke the protocol, gave up, exited, or the container exited after it was created |
-| `wall_timeout` | no | the expert's own time (`expert_s`) in one pick reached `wall_s` (the scene: `wall_s` × picks); the simulation does not count |
+| `wall_timeout` | no | the expert's own time (`expert_s`) in one pick reached `wall_s` (the scene: `wall_s` × picks; the simulation does not count), or its container's CPU time in one pick passed `cpu_s` (pick 0: + `cpu_start_s`) |
 | `step_timeout` | no | remote: no `act` within the first-step deadline (first act) or the step deadline (later acts) |
 | `disconnected` | no | remote: the channel closed, or it reconnected with no restarts left |
 | `image_too_large` | no | the image's manifest (compressed) is above `harness.docker.max_image_gb`, or the pulled image is above `max_unpacked_gb` (it is removed again) |
@@ -465,7 +466,7 @@ scene, below); every other scene uses `vector-expert/2`.
   borders are not hashed, an empty act adds nothing, and rows after the verdict in the last act count. Lowercase
   hex, 16 digits; no rows gives `cbf29ce484222325`. Results the expert never ran for (image or docker problems,
   harness crashes) have `action_hash: null`.
-- A row is 6 arm joint targets (rad) and the grip, 0 (open) to 1 (closed); one row per tick of 1/20 s.
+- A row is 6 arm joint targets (rad) and the grip, 0 (open) to 1 (closed); one row per tick of 1/20 s. Each arm target moves at most `control.max_joint_speed` × 0.05 s per row (π rad/s, a real arm's joint speed): a farther target is approached at that rate.
 - **Applied rows.** Every result also has `ctrl_applied`: the rows of `ctrl` as the simulator applied them, each arm
   value clamped to its actuator `ctrlrange` and the grip to 0..1, `-0` as `0`. `ctrl` and `action_hash` stay the rows
   the expert sent.
@@ -476,7 +477,12 @@ scene, below); every other scene uses `vector-expert/2`.
 - `{"type":"error","error":"..."}` gives up. Anything else on stdout ends the scene as `expert_error`.
 - The try ends at the rules' verdict or at `time_limit_s` of robot time (`timed_out`). The wall budget counts only
   the expert's own time (from each message to its answer): `wall_s` per pick, `wall_s` × picks per scene; past it the
-  scene ends `wall_timeout`. The elapsed time of a scene, simulation included, is capped by `harness.safety_s`
+  scene ends `wall_timeout`. The compute budget counts the expert container's CPU time, every thread, at any time
+  (cgroup v2 `cpu.stat`, from the container's cidfile; `VECTOR_ENV_CPU_STAT`, a path with `{cid}`, names another
+  layout): `harness.cpu_s` per pick (10 CPU-s; `run(..., cpu_s=...)`, 0 = none), pick 0 + `harness.cpu_start_s` (5)
+  for the container's startup; past it the scene ends `wall_timeout` too, and `expert_cpu_s` (per pick and the scene)
+  is in the result (null where the cgroup cannot be read; `cpu_required=True` makes that a `harness_error`). The
+  elapsed time of a scene, simulation included, is capped by `harness.safety_s`
   (14400 s); past it the scene ends `harness_error`, an infra outcome.
 - Every kind (command, docker, remote, policy) holds row values to ±`harness.remote.max_abs` (100); a larger value
   ends the scene `expert_error`.

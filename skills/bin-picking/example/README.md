@@ -17,7 +17,7 @@ flowchart TD
 
 1. **Start.** On `start` it reads the arm's joints from `start.qpos` (`start.scene.meta.robot.arm_joints_qpos`) and
    logs the scene, the target and the camera size to stderr.
-2. **Rows** (one row is 6 joint targets in rad and the grip, 0 open to 1 closed; one row is one tick of 0.05 s):
+2. **Rows** (one row is 6 joint targets in rad and the grip, 0 open to 1 closed; one row is one tick of 0.05 s; each joint target moves at most π rad/s × 0.05 s per row):
    30 rows from the start pose to the start pose plus `DOWN`, 12 rows closing the gripper, 30 rows back. The rows
    are cut to `start.limits.max_rows`.
 3. **Sending.** It answers `start` and every `state` with the next `EXPERT_CHUNK` rows (20) and `obs: false`. When

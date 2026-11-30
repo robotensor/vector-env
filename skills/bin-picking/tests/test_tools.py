@@ -24,7 +24,7 @@ def test_scene_cache_is_keyed_by_env_assets_seed_index_and_draw(tmp_path):
     seed0 = scenes.seed_for(3, 1)
     assert c.get(3, 1) is None
     assert c.put(3, 1, fake_scene(seed0 + 2), None)
-    assert c.path(3, 1) == tmp_path / "0.2.0" / ("e" * 64) / scenes.draw_key(None) / "3" / "1.json"
+    assert c.path(3, 1) == tmp_path / "0.2.0" / ("e" * 64) / scenes.draw_key(None) / scenes.config_key() / "3" / "1.json"
     sc, err = c.get(3, 1)
     assert err is None and sc["seed"] == seed0 + 2
     assert c.get(3, 2) is None and c.get(4, 1) is None

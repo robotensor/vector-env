@@ -20,6 +20,7 @@ control:
   hz: 20
   gripper_ctrl_max: 255
   closed_driver: 0.72
+  max_joint_speed: 3.14159
 
 cell:
   table: {x: [-0.45, 1.35], y: [-0.95, 0.95], thickness: 0.04}

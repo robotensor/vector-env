@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import readline from 'node:readline';
 
 const mode = process.argv[2] || 'hold';
@@ -12,6 +13,12 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   const m = JSON.parse(line);
   if (m.type === 'end') break;
   if (m.type === 'start') q = [...m.scene.meta.robot.arm_joints_qpos.map((i) => m.qpos[i]), 0];
+  if (mode === 'cpu') {
+    const f = process.env.FAKE_CPU_STAT;
+    let u = 0;
+    try { u = Number(/usage_usec (\d+)/.exec(fs.readFileSync(f, 'utf8'))[1]); } catch {}
+    fs.writeFileSync(f, `usage_usec ${u + 300000}\nuser_usec 0\n`);
+  }
   if (mode === 'late' && m.type === 'start') await new Promise((r) => setTimeout(r, 60000));
   if (mode === 'long' && m.type === 'start') { process.stdout.write('z'.repeat(300000) + '\n'); continue; }
   if (mode === 'two' && m.type === 'start') { process.stdout.write(JSON.stringify({ type: 'act', rows: [q, q] }) + '\n'); continue; }

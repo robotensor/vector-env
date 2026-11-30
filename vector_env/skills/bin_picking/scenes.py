@@ -254,10 +254,17 @@ def draw_key(draw: dict | None = None) -> str:
     return hashlib.sha256(json.dumps(D, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:16]
 
 
+def config_key() -> str:
+    """The cell config a scene is made with (config.yaml, the try's time limit): a change makes other scenes."""
+    from .settings import cell_config
+    return hashlib.sha256(json.dumps(cell_config(), sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:16]
+
+
 class SceneCache:
     def __init__(self, root: str | Path, env: dict, draw: dict | None = None):
         self.env = {k: env.get(k) for k in ("version", "assets_version", "assets_sha256")}
-        self.dir = Path(root) / str(self.env["version"]) / str(self.env["assets_sha256"]) / draw_key(draw)
+        self.dir = (Path(root) / str(self.env["version"]) / str(self.env["assets_sha256"]) / draw_key(draw)
+                    / config_key())
 
     def path(self, seed: int, index: int) -> Path:
         return self.dir / str(int(seed)) / f"{int(index)}.json"
