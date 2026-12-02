@@ -103,6 +103,11 @@ def docker_argv(image: str, name: str, docker: dict | None = None, bundle: Path 
         if not re.fullmatch(r"\d+(-\d+)?(,\d+(-\d+)?)*", cs):
             raise HarnessError(f"docker.cpuset {cs[:60]!r} is not a CPU list such as 4,5,10,11 or 2-5")
         argv += ["--cpuset-cpus", cs]
+    if D.get("cgroup_parent"):
+        cg = str(D["cgroup_parent"])
+        if not re.fullmatch(r"[A-Za-z0-9_.:@-]+", cg):
+            raise HarnessError(f"docker.cgroup_parent {cg[:60]!r} is not a cgroup or slice name")
+        argv += ["--cgroup-parent", cg]
     if D.get("cpu_shares"):
         argv += ["--cpu-shares", str(int(D["cpu_shares"]))]
     if D.get("memory_reservation"):
