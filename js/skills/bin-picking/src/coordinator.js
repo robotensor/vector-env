@@ -129,38 +129,6 @@ class ProtocolError extends Error {}
 export const MAX_ABS = 100;
 export const SAFETY_S = 14400;
 
-// The expert container's CPU time, every thread of it (cgroup v2 cpu.stat usage_usec, ms), from its docker cidfile;
-// null while the container or its cgroup cannot be read (not started yet, not docker, another cgroup layout).
-// VECTOR_ENV_CPU_STAT (a path with {cid}) names the cpu.stat of another layout.
-const CGROUP_STATS = [(cid) => `/sys/fs/cgroup/system.slice/docker-${cid}.scope/cpu.stat`, (cid) => `/sys/fs/cgroup/docker/${cid}/cpu.stat`];
-
-export class CpuMeter {
-  constructor(cidfile, stats = CGROUP_STATS) {
-    this.cidfile = cidfile;
-    const own = process.env.VECTOR_ENV_CPU_STAT;
-    this.stats = own ? [(cid) => own.replaceAll('{cid}', cid), ...stats] : stats;
-    this.path = null;
-  }
-
-  _find() {
-    if (this.path) return this.path;
-    let cid;
-    try { cid = fs.readFileSync(this.cidfile, 'utf8').trim(); } catch { return null; }
-    if (!/^[0-9a-f]{12,64}$/.test(cid)) return null;
-    for (const f of this.stats) { const p = f(cid); if (fs.existsSync(p)) return (this.path = p); }
-    return null;
-  }
-
-  readMs() {
-    const p = this._find();
-    if (!p) return null;
-    try {
-      const m = /^usage_usec (\d+)$/m.exec(fs.readFileSync(p, 'utf8'));
-      return m ? Number(m[1]) / 1000 : null;
-    } catch { return null; }
-  }
-}
-
 function parseAct(line, maxRows, maxAbs = MAX_ABS) {
   let m = line;
   if (typeof line === 'string') {
@@ -227,11 +195,6 @@ export class Session {
     this.actRows = [];
     this.dropped = [];
     this.expertMs = [];
-    // the container's CPU time per pick (ms; startup counts in pick 0), read by a CpuMeter when the job has one
-    this.cpuMs = [];
-    this.cpuAt = 0;
-    this.cpuRead = false;
-    this.meter = null;
     // vector-expert/3: the FNV-1a hash and the count of the rows the expert sent while each pick was current
     this.pickHash = [];
     this.pickRows = [];
@@ -242,28 +205,8 @@ export class Session {
     this.maxAbs = Number(job.max_abs) > 0 ? Number(job.max_abs) : MAX_ABS;
   }
 
-  // Charges the container's CPU time since the last read to the pick in force; returns that pick's total (ms), null
-  // when the meter cannot read it.
-  cpuTick() {
-    if (!this.meter || this.ended) return null;
-    const u = this.meter.readMs();
-    if (u === null) return null;
-    const k = this.run ? Math.max(0, this.run.k) : 0;
-    this.cpuMs[k] = (this.cpuMs[k] || 0) + Math.max(0, u - this.cpuAt);
-    this.cpuAt = u;
-    this.cpuRead = true;
-    return this.cpuMs[k];
-  }
-
-  // The CPU budget of the pick in force (ms): cpu_s per pick, pick 0 plus cpu_start_s for the container's startup.
-  cpuBudgetMs(cpuS, startS) {
-    const k = this.run ? Math.max(0, this.run.k) : 0;
-    return { k, ms: 1000 * (cpuS + (k === 0 ? startS : 0)) };
-  }
-
   _done(outcome, error = null) {
     const res = this.res, ep = this.ep;
-    this.cpuTick();
     if (this.run) {
       const S = sceneSummary(this.run);
       for (const p of S.picks) if (p.outcome === null) p.outcome = outcome;
@@ -289,10 +232,8 @@ export class Session {
         p.expert_s = round((this.expertMs[p.pick] || 0) / 1000);
         p.action_hash = this.pickHash[p.pick] ? this.pickHash[p.pick].hex() : EMPTY_ACTION_HASH;
         p.rows_sent = this.pickRows[p.pick] || 0;
-        p.expert_cpu_s = this.cpuRead ? round((this.cpuMs[p.pick] || 0) / 1000) : null;
       }
     }
-    res.expert_cpu_s = this.cpuRead ? round(this.cpuMs.reduce((a, b) => a + (b || 0), 0) / 1000) : null;
     this.ended = true;
     this.close();
     if (this.camera) { this.camera.dispose(); this.camera = null; }
@@ -485,34 +426,16 @@ export class Session {
 // job.wall_s is the budget of one pick; a multi-pick scene gets it once per pick.
 // job.wall_s bounds the expert's own time (expert_s) in one pick, and wall_s x picks in the scene; the simulation does
 // not count. job.safety_s bounds the scene's elapsed time: past it the scene is an infra failure (harness_error).
-// job.cpu_s bounds the CPU time of the expert's container in one pick (expert_cpu_s: every thread, also while the
-// simulation runs; pick 0 gets job.cpu_start_s more for the container's startup); over it the scene ends as a
-// wall_timeout. It needs a docker expert whose cgroup can be read; job.cpu_required makes an unreadable one an infra
-// failure, else the CPU time is not counted (expert_cpu_s null).
 export async function runJob(cells, job) {
   const wallS = Number(job.wall_s) > 0 ? Number(job.wall_s) : 45;
-  const cpuS = Number(job.cpu_s) > 0 ? Number(job.cpu_s) : null;
-  const cpuStartS = Number(job.cpu_start_s) >= 0 ? Number(job.cpu_start_s) : 5;
   const safetyS = Number(job.safety_s) > 0 ? Number(job.safety_s) : SAFETY_S;
   const graceS = Number(job.grace_s) >= 0 ? Number(job.grace_s) : 2;
   const ss = new Session(cells, job);
   const tail = (ex) => { const t = ex.stderr.trim().split('\n').slice(-5).join(' | '); return t ? ': ' + t : ''; };
   const cid = job.expert && job.expert.cidfile;
   const neverStarted = () => !!cid && ss.res.exchanges === 0 && !fs.existsSync(cid);
-  if (cid) ss.meter = new CpuMeter(cid);
   const opened = ss.open();
   if (opened.result) return opened.result;
-  const overCpu = () => {
-    if (cpuS === null) return null;
-    const used = ss.cpuTick();
-    const b = ss.cpuBudgetMs(cpuS, cpuStartS);
-    return used !== null && used > b.ms ? b : null;
-  };
-  const cpuStop = async (b) => {
-    await ex.kill(job.expert.kill);
-    return ss.stop('wall_timeout', `the expert used up its compute budget of ${round(b.ms / 1000)} CPU-s` + (ss.run ? ` in pick ${b.k}` : ''));
-  };
-  const unread = () => cpuS !== null && job.cpu_required && cid && !ss.cpuRead && ss.res.exchanges > 0;
   const ex = new Expert(job.expert.argv, job.expert.env, job.expert.cwd, job.io, job.expert.stderr_file);
   let timer;
   try {
@@ -520,16 +443,13 @@ export async function runJob(cells, job) {
     let sent = performance.now();
     for (;;) {
       const left = ss.expertLeftMs(wallS), safe = 1000 * safetyS - (performance.now() - ss.t0);
-      let fired = null, poll = null, cpuOver = null;
+      let fired = null;
       const cap = new Promise((r) => {
         timer = setTimeout(() => { fired = safe <= left.ms ? 'safety' : 'wall'; r(null); }, Math.max(0, Math.min(left.ms, safe)));
-        if (cpuS !== null) poll = setInterval(() => { const b = overCpu(); if (b) { cpuOver = b; fired = 'cpu'; r(null); } }, 200);
       });
       const line = await Promise.race([ex.next(), cap]);
       clearTimeout(timer);
-      clearInterval(poll);
       const got = performance.now();
-      if (fired === 'cpu') { ss.addWait(got - sent); return await cpuStop(cpuOver); }
       if (fired) {
         ss.addWait(got - sent);
         await ex.kill(job.expert.kill);
@@ -545,12 +465,7 @@ export async function runJob(cells, job) {
         if (neverStarted()) return ss.stop('start_failed', `the container was not created (docker exited ${ex.exit})${tail(ex)}`);
         return Object.assign(ss.stop('expert_error', `the expert exited (${ex.exit})${tail(ex)}`), { exit_code: ex.exit });
       }
-      const before = overCpu();
-      if (before) { ss.addWait(got - sent); return await cpuStop(before); }
-      if (unread()) { await ex.kill(job.expert.kill); return ss.stop('harness_error', "the expert container's CPU time cannot be read (cgroup v2)"); }
       const out = ss.act(line, got - sent);
-      const after = out.state ? overCpu() : null;
-      if (after) return await cpuStop(after);
       if (out.state) {
         sent = performance.now();
         ex.send(out.state);

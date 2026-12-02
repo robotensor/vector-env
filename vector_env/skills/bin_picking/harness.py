@@ -73,16 +73,6 @@ def action_hash(rows) -> str:
 SAFETY_S = 14400.0
 
 
-def cpu_budget(cpu_s: float | None = None, cpu_start_s: float | None = None) -> tuple[float | None, float]:
-    """The CPU budget of the expert's container per pick (env.yaml `harness.cpu_s`, CPU-seconds over all its threads,
-    the simulation's time included) and pick 0's extra for the container's startup (`harness.cpu_start_s`); an
-    argument overrides its setting, 0 or null = no CPU budget."""
-    H = env_config()["harness"]
-    c = H.get("cpu_s") if cpu_s is None else cpu_s
-    st = H.get("cpu_start_s") if cpu_start_s is None else cpu_start_s
-    return (float(c) if c and float(c) > 0 else None), float(st or 0.0)
-
-
 def safety_s() -> float:
     """env.yaml `harness.safety_s`: the most elapsed time one scene may take (simulation included); past it the scene
     is an infra failure (`harness_error`). The wall budget (`wall_s`) counts only the expert's own time."""
@@ -345,8 +335,7 @@ def run(expert: dict, scenes: list[dict], *, time_limit_s: float, wall_s: float,
         docker: dict | None = None, io: dict | None = None, on_result=None, pull: bool = False,
         stderr_dir: str | Path | None = None, step_deadline_s: float | None = None,
         max_restarts: int | None = None, first_step_deadline_s: float | None = None,
-        restarts_used: list[int] | None = None, bundle=None, cpu_s: float | None = None,
-        cpu_start_s: float | None = None, cpu_required: bool = False) -> list[dict]:
+        restarts_used: list[int] | None = None, bundle=None) -> list[dict]:
     if expert.get("remote") is not None or expert.get("policy") is not None:
         coro = arun(expert, scenes, time_limit_s=time_limit_s, wall_s=wall_s, workers=workers, io=io,
                     on_result=on_result, step_deadline_s=step_deadline_s, max_restarts=max_restarts,
@@ -379,8 +368,7 @@ def run(expert: dict, scenes: list[dict], *, time_limit_s: float, wall_s: float,
     cids = tempfile.mkdtemp(prefix="vector-env-cid-") if expert.get("image") and not expert.get("command") else None
     try:
         return _run(expert, scenes, bundle, cids, time_limit_s=time_limit_s, wall_s=wall_s, workers=workers,
-                    docker=docker, io=io, on_result=on_result, stderr_dir=stderr_dir,
-                    cpu=(*cpu_budget(cpu_s, cpu_start_s), bool(cpu_required)))
+                    docker=docker, io=io, on_result=on_result, stderr_dir=stderr_dir)
     finally:
         if cids:
             shutil.rmtree(cids, ignore_errors=True)
@@ -388,7 +376,7 @@ def run(expert: dict, scenes: list[dict], *, time_limit_s: float, wall_s: float,
 
 def _run(expert: dict, scenes: list[dict], bundle: Path, cids: str | None, *, time_limit_s: float, wall_s: float,
          workers: int, docker: dict | None, io: dict | None, on_result,
-         stderr_dir: str | Path | None = None, cpu: tuple = (None, 0.0, False)) -> list[dict]:
+         stderr_dir: str | Path | None = None) -> list[dict]:
     H = env_config()["harness"]
     grace = float(H.get("grace_s", 2.0))
     io = {**(H.get("io") or {}), **(io or {})}
@@ -411,8 +399,7 @@ def _run(expert: dict, scenes: list[dict], bundle: Path, cids: str | None, *, ti
                 spec = _expert_spec(expert, docker, bundle, cids,
                                     stderr_path(stderr_dir, i, sc) if stderr_dir else None)
                 job = {"id": i, "scene": _wire(sc), "expert": spec, "time_limit_s": float(time_limit_s),
-                       "wall_s": float(wall_s), "grace_s": grace, "io": io, "safety_s": safety_s(), "max_abs": max_abs(),
-                       "cpu_s": cpu[0], "cpu_start_s": cpu[1], "cpu_required": cpu[2]}
+                       "wall_s": float(wall_s), "grace_s": grace, "io": io, "safety_s": safety_s(), "max_abs": max_abs()}
                 try:
                     r = proc.call(job, timeout=safety_s() + grace + 60)
                     r.pop("id", None)
@@ -508,8 +495,6 @@ def summary(results: list[dict]) -> dict:
             "expert_s": round(sum(float(r.get("expert_s") or 0) for r in results), 3),
             "expert_pick_max_s": max([float(p.get("expert_s") or 0) for r in results for p in (r.get("picks") or [])] +
                                      [float(r.get("expert_s") or 0) for r in results if not r.get("picks")], default=None),
-            "expert_cpu_pick_max_s": max([float(p["expert_cpu_s"]) for r in results for p in (r.get("picks") or [])
-                                          if p.get("expert_cpu_s") is not None], default=None),
             "outcomes": dict(sorted(outcomes.items())),
             "infra": sum(1 for r in results if r.get("outcome") in INFRA_OUTCOMES),
             "mean_wall_s": round(sum(r.get("wall_s") or 0 for r in results) / n, 3) if n else None,
@@ -623,15 +608,14 @@ async def arun(expert: dict, scenes: list[dict], *, time_limit_s: float, wall_s:
                docker: dict | None = None, io: dict | None = None, on_result=None, pull: bool = False,
                stderr_dir: str | Path | None = None, step_deadline_s: float | None = None,
                max_restarts: int | None = None, first_step_deadline_s: float | None = None,
-               restarts_used: list[int] | None = None, bundle=None, cpu_s: float | None = None,
-               cpu_start_s: float | None = None, cpu_required: bool = False) -> list[dict]:
+               restarts_used: list[int] | None = None, bundle=None) -> list[dict]:
     if expert.get("policy") is not None:
         return await _policy_run(expert["policy"], scenes, time_limit_s=float(time_limit_s), wall_s=float(wall_s),
                                  workers=workers, on_result=on_result, bundle=bundle)
     if expert.get("remote") is None:
         return await asyncio.to_thread(run, expert, scenes, time_limit_s=time_limit_s, wall_s=wall_s, workers=workers,
                                        docker=docker, io=io, on_result=on_result, pull=pull, stderr_dir=stderr_dir,
-                                       bundle=bundle, cpu_s=cpu_s, cpu_start_s=cpu_start_s, cpu_required=cpu_required)
+                                       bundle=bundle)
     H = env_config()["harness"]
     R = H.get("remote") or {}
     deadline = float(step_deadline_s if step_deadline_s is not None else R.get("step_deadline_s", 2.0))
@@ -924,10 +908,9 @@ def compare(results_a: list[dict], results_b: list[dict]) -> dict:
 
 ROW_BYTES = 8 * CTRL
 CLAIM_PICK_KEYS = ("pick", "target", "target_class", "outcome", "t", "tick", "outs", "out_parts", "tcp_path_m",
-                   "joint_path_rad", "crate_hits", "score", "expert_s", "expert_cpu_s", "action_hash", "rows_sent")
+                   "joint_path_rad", "crate_hits", "score", "expert_s", "action_hash", "rows_sent")
 CLAIM_KEYS = ("scene_id", "outcome", "success", "error", "infra", "action_hash", "rows_sent", "t", "tick", "outs",
-              "out_parts", "tcp_path_m", "joint_path_rad", "crate_hits", "target_class", "score", "expert_s", "expert_cpu_s",
-              "wall_s")
+              "out_parts", "tcp_path_m", "joint_path_rad", "crate_hits", "target_class", "score", "expert_s", "wall_s")
 CLAIM_PICK_TOTALS = ("picks_planned", "successes")
 MAX_CLAIM_ERRORS = 20
 
@@ -1105,9 +1088,8 @@ def check_claim(scene: dict, result: dict, limits: dict) -> list[str]:
                 bad(f"pick {k} {m} = {p.get(m)!r} is not a number >= 0")
         if not _int(p.get("crate_hits")) or not 0 <= p["crate_hits"] <= max(tick, 0):
             bad(f"pick {k} crate_hits = {p.get('crate_hits')!r} is not a tick count within its {tick} ticks")
-        for m in ("expert_s", "expert_cpu_s"):
-            if p.get(m) is not None and (not _num(p[m]) or p[m] < 0):
-                bad(f"pick {k} {m} = {p.get(m)!r} is not a number >= 0")
+        if p.get("expert_s") is not None and (not _num(p["expert_s"]) or p["expert_s"] < 0):
+            bad(f"pick {k} expert_s = {p.get('expert_s')!r} is not a number >= 0")
         if len(errs) < MAX_CLAIM_ERRORS and (not _num(p.get("score")) or
                                              abs(p["score"] - rules.pick_score(p, T["score"], lim)) > 1e-6):
             bad(f"pick {k} score {p.get('score')!r} is not {rules.pick_score(p, T['score'], lim)}")
@@ -1146,9 +1128,8 @@ def check_claim(scene: dict, result: dict, limits: dict) -> list[str]:
                 bad(f"outs = {outs!r} is not a count")
     if not _num(result.get("t")) or abs(float(result["t"]) - tick_sum * tick_s) > 1e-5:
         bad(f"t = {result.get('t')!r}, but {tick_sum} ticks are {round(tick_sum * tick_s, 6)} s")
-    for m in ("expert_s", "expert_cpu_s"):
-        if result.get(m) is not None and (not _num(result[m]) or result[m] < 0):
-            bad(f"{m} = {result.get(m)!r} is not a number >= 0")
+    if result.get("expert_s") is not None and (not _num(result["expert_s"]) or result["expert_s"] < 0):
+        bad(f"expert_s = {result.get('expert_s')!r} is not a number >= 0")
     want = rules.score(result, T)
     got = result.get("score")
     if want is None:

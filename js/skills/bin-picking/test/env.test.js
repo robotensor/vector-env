@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import fs from 'node:fs';
-import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { Cells, cellKey, settle, restore, replayCtrl, traceCtrl, matQuat, runJob, limits, setLimit, FORMAT, observation, INFRA_OUTCOMES, TRACE_FORMAT, Session, actionHash, EMPTY_ACTION_HASH, ctrlRanges, appliedRows } from '../src/index.js';
 import { b64ToF64 } from '@vector/sim';
@@ -95,6 +93,7 @@ test('start failures are infrastructure, a container exit is the expert\'s', { s
   const nocid = await runJob(cells, { scene: sc, expert: sh(125), time_limit_s: 2, wall_s: 10 });
   assert.deepEqual([nocid.outcome, nocid.infra], ['start_failed', true]);
   const cid = path.join(HERE, `.cid-${process.pid}`);
+  const fs = await import('node:fs');
   fs.writeFileSync(cid, 'c');
   try {
     const ran = await runJob(cells, { scene: sc, expert: { ...sh(125), cidfile: cid }, time_limit_s: 2, wall_s: 10 });
@@ -274,36 +273,4 @@ test('vector-expert/3: a pile scene is several picks; pick messages, the end, th
   for (let j = 0; j < 5; j++) stopped.act({ type: 'act', rows: [q, q, q, q, q] }, 1);
   const st = stopped.stop('wall_timeout', 'late');
   assert.deepEqual([st.outcome, st.picks.length, st.picks[1].outcome, st.picks[1].tick, st.n], ['wall_timeout', 2, 'wall_timeout', 5, 25]);
-});
-
-test('the expert container\'s CPU time is counted per pick and capped by cpu_s', { skip: SKIP }, async () => {
-  const sc = scene();
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vector-cpu-'));
-  const cid = path.join(dir, 'c.cid'), stat = path.join(dir, 'cpu-{cid}.stat'), id = 'abcdef1234567890';
-  fs.writeFileSync(cid, id + '\n');
-  const expert = { ...fake('cpu'), env: { FAKE_CPU_STAT: stat.replace('{cid}', id) }, cidfile: cid };
-  process.env.VECTOR_ENV_CPU_STAT = stat;
-  try {
-    const free = await runJob(cells, { scene: sc, expert, time_limit_s: 2, wall_s: 30, cpu_s: 100, cpu_start_s: 0 });
-    assert.equal(free.outcome, 'timed_out');
-    assert.ok(Math.abs(free.expert_cpu_s - 0.3 * free.exchanges) < 0.31, `${free.expert_cpu_s} for ${free.exchanges} answers`);
-    fs.rmSync(stat.replace('{cid}', id), { force: true });
-    const tight = await runJob(cells, { scene: sc, expert, time_limit_s: 2, wall_s: 30, cpu_s: 1, cpu_start_s: 0 });
-    assert.equal(tight.outcome, 'wall_timeout');
-    assert.match(tight.error, /compute budget of 1 CPU-s/);
-    assert.ok(tight.exchanges <= 5 && tight.expert_cpu_s > 1, `${tight.exchanges} answers, ${tight.expert_cpu_s} CPU-s`);
-    fs.rmSync(stat.replace('{cid}', id), { force: true });
-    const start = await runJob(cells, { scene: sc, expert, time_limit_s: 2, wall_s: 30, cpu_s: 1, cpu_start_s: 100 });
-    assert.equal(start.outcome, 'timed_out', 'pick 0 has the startup allowance too');
-    delete process.env.VECTOR_ENV_CPU_STAT;
-    const off = await runJob(cells, { scene: sc, expert: { ...expert, cidfile: path.join(dir, 'none.cid') }, time_limit_s: 2, wall_s: 30, cpu_s: 1 });
-    assert.equal(off.outcome, 'timed_out');
-    assert.equal(off.expert_cpu_s, null);
-    const req = await runJob(cells, { scene: sc, expert: { ...expert, cidfile: path.join(dir, 'none.cid') }, time_limit_s: 2, wall_s: 30, cpu_s: 1, cpu_required: true });
-    assert.equal(req.outcome, 'harness_error');
-    assert.match(req.error, /CPU time cannot be read/);
-  } finally {
-    delete process.env.VECTOR_ENV_CPU_STAT;
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
 });
