@@ -6,6 +6,7 @@ import inspect
 import json
 import platform
 import queue
+import re
 import shlex
 import shutil
 import struct
@@ -107,6 +108,20 @@ def docker_argv(image: str, name: str, docker: dict | None = None, bundle: Path 
             "--read-only", "--tmpfs", f"/tmp:rw,nosuid,nodev,size={int(D.get('tmpfs_mb') or 1024)}m",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--ipc", "private",
             "--ulimit", f"nofile={nofile}:{nofile}", "--ulimit", "core=0"]
+    if D.get("cpuset"):
+        cs = str(D["cpuset"]).replace(" ", "")
+        if not re.fullmatch(r"\d+(-\d+)?(,\d+(-\d+)?)*", cs):
+            raise HarnessError(f"docker.cpuset {cs[:60]!r} is not a CPU list such as 4,5,10,11 or 2-5")
+        argv += ["--cpuset-cpus", cs]
+    if D.get("cgroup_parent"):
+        cg = str(D["cgroup_parent"])
+        if not re.fullmatch(r"[A-Za-z0-9_.:@-]+", cg):
+            raise HarnessError(f"docker.cgroup_parent {cg[:60]!r} is not a cgroup or slice name")
+        argv += ["--cgroup-parent", cg]
+    if D.get("cpu_shares"):
+        argv += ["--cpu-shares", str(int(D["cpu_shares"]))]
+    if D.get("memory_reservation"):
+        argv += ["--memory-reservation", str(D["memory_reservation"])]
     if D.get("user"):
         argv += ["--user", str(D["user"]), "-e", "HOME=/tmp"]
     if D.get("userns"):
