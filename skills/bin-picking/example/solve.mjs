@@ -14,7 +14,7 @@
 //   harness -> {"type":"end", outcome, t, tick}                 (after the last pick)
 //
 // One JSON object per line; stdout carries only protocol messages (log to stderr). Time: the local and docker
-// harness (eval, phase 1, phase 2) limit only the expert's own time, 120 s per pick (wall_s); the step deadlines
+// harness (eval, phase 1, phase 2) limit only the expert's own time per pick (wall_s, now 30 s); the step deadlines
 // (10 s for the first act, 2 s for each later one) apply only to remote experts. The same messages must always give
 // the same rows (no clocks, no unseeded random).
 import readline from 'node:readline';
