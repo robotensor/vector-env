@@ -1,7 +1,7 @@
 # vector-env: bin-picking
 
 The bin-picking environment: the scene generator, the versioned asset bundle, the task rules and the
-`vector-expert/2` step harness. The simulator (vector-sim) runs here, outside the expert; the expert runs as a
+`vector-expert/2` and `/3` step harness. The simulator (vector-sim) runs here, outside the expert; the expert runs as a
 local command, a docker image with no network, or a remote process behind a message channel, and answers with
 control rows step by step. Skill id `bin-picking`; its spec is [spec.md](spec.md).
 
@@ -17,8 +17,8 @@ flowchart LR
   G["scenes.generate(seed)"] --> S["scene: xml, meta, checkpoint, state_hash, target"]
   A["assets.ensure()"] --> G
   S --> H["harness.run()"]
-  H <-->|"vector-expert/2 (JSON lines)"| X["expert: command or docker --network none"]
-  H <-->|"vector-expert/2 + scene_key"| C["remote expert: channel send/recv"]
+  H <-->|"vector-expert/2 or /3 (JSON lines)"| X["expert: command or docker --network none"]
+  H <-->|"vector-expert/2 or /3 + scene_key"| C["remote expert: channel send/recv"]
   H --> R["per-scene results + action_hash"]
   R --> P["harness.replay()"]
   R --> K["harness.compare(a, b)"]

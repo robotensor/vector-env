@@ -1,7 +1,7 @@
 # vector-env: bin-picking spec
 
 The bin-picking environment, shared by every bin-picking leaf: scenes, asset bundle, rules, the
-`vector-expert/2` harness, the replay verifier, the asset builder and the example expert. Skill id `bin-picking`.
+`vector-expert/2` and `/3` harness, the replay verifier, the asset builder and the example expert. Skill id `bin-picking`.
 
 ## 1. Files
 
