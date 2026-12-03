@@ -136,8 +136,8 @@ vector-env assets pull [--version V] [--sha256 SHA] [--source S] [--force] | dir
   `0000-s121011998878783-4a5b69a2.log`.
 - `run --pull` pulls the image only when it is not on this machine, within the size limits below.
 - `run --workers N` runs N scenes at a time and also generates N scenes at a time. Generating a scene (settling the
-  parts) takes about 2 s and dominates short runs, so `run` keeps every generated scene in a cache folder and reuses
-  it on the next run with the same seed: `~/.cache/vector-env/scenes/<env version>/<assets sha256>/<draw key>/<seed>/<index>.json`
+  parts) takes about 1-2 minutes of one CPU core for a pile scene and dominates short runs, so `run` keeps every generated scene in a cache folder and reuses
+  it on the next run with the same seed: `~/.cache/vector-env/scenes/<env version>/<assets sha256>/<draw key>/<config key>/<seed>/<index>.json`
   (also the indexes none of whose draws places a scene). `--scene-cache DIR` or `VECTOR_ENV_SCENE_CACHE=DIR` moves
   it, `--no-scene-cache` or `VECTOR_ENV_SCENE_CACHE=off` turns it off; delete the folder to clear it. The summary
   shows `generate_s`, `scenes_cached` and the `scene_cache` folder. Compare variants of your expert on the same
