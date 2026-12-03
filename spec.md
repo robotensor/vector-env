@@ -63,7 +63,7 @@ vector-env skills
 
 ## 4. Old module paths
 
-The old paths of this section are temporary. They stay through round `bin-picking-expert-r2` and are removed in the first change after that tag.
+The old paths of this section are temporary. They stay until a change removes them.
 
 These import paths stay, each the same module object as the skill module:
 
@@ -98,7 +98,7 @@ These import paths stay, each the same module object as the skill module:
 
 ## 5. npm package `@vector/env`
 
-The compatibility entries of `exports` (the old specifiers) are temporary. They stay through round `bin-picking-expert-r2` and are removed in the first change after that tag.
+The compatibility entries of `exports` (the old specifiers) are temporary. They stay until a change removes them.
 
 `js/package.json` keeps `name`, `version`, `type`, `engines`, `dependencies` (`@vector/sim` from
 `file:../../vector-sim/js`) and `license`, and sets:
