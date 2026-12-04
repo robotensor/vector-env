@@ -173,6 +173,31 @@ test('matQuat turns a rotation matrix into w, x, y, z', () => {
   assert.ok(Math.abs(z[0] - c) < 1e-9 && Math.abs(z[3] - c) < 1e-9);
 });
 
+test('in a speed-limited scene the limits name the speeds and the applied rows move at most speed x tick per row', { skip: SKIP }, () => {
+  const SP = [2.0944, 2.0944, 3.1416, 3.1416, 3.1416, 3.1416];
+  const meta = { ...base.meta, config: { ...base.meta.config, control: { ...base.meta.config.control, max_joint_speed: SP } } };
+  const st = settle(cells.get({ xml: base.xml, meta }), 3);
+  assert.equal(st.state_hash, scene().state_hash, 'the limit does not change the settled scene');
+  const sc = { scene_id: 'n11s', xml: base.xml, meta, checkpoint: st.checkpoint, state_hash: st.state_hash, target: st.target };
+  const c0 = restore(cells.get(sc), sc) && cells.get(sc).ctrl();
+  const ss = new Session(cells, { scene: sc, time_limit_s: 2 });
+  const { start } = ss.open();
+  assert.deepEqual(start.limits.max_joint_speed, SP);
+  const q = sc.meta.robot.arm_joints_qpos.map((i) => start.qpos[i]);
+  const far = [q[0] + 1, q[1], q[2] - 1, q[3], q[4], q[5], 0];
+  let out;
+  do { out = ss.act({ type: 'act', rows: [far] }, 1); } while (out.state);
+  const res = out.result, ap = b64ToF64(res.ctrl_applied), tk = meta.tick_s ?? 0.05;
+  assert.deepEqual(Array.from(b64ToF64(res.ctrl).slice(0, 7)), far, 'ctrl stays the rows sent');
+  for (let r = 0; r < 3; r++) {
+    assert.ok(Math.abs(ap[7 * r] - (c0[0] + (r + 1) * SP[0] * tk)) < 1e-9, `row ${r} base`);
+    assert.ok(Math.abs(ap[7 * r + 2] - (c0[2] - (r + 1) * SP[2] * tk)) < 1e-9, `row ${r} elbow`);
+  }
+  assert.ok(Math.abs(ap[7 * (res.n - 1)] - far[0]) < 1e-9, 'the target is reached in the end');
+  const plain = new Session(cells, { scene: scene(), time_limit_s: 2 });
+  assert.equal(plain.open().start.limits.max_joint_speed, undefined, 'a scene without the limit names none');
+});
+
 test('a result carries the rows the simulator applied, clamped to the actuator ranges; the hash stays over the sent rows', { skip: SKIP }, () => {
   const sc = scene();
   const ss = new Session(cells, { scene: sc, time_limit_s: 2 });

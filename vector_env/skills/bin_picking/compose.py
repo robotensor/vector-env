@@ -139,6 +139,26 @@ def mode_config(cfg: dict, pile: bool) -> dict:
     return out
 
 
+CONTROL_KEYS = ("max_joint_speed",)
+
+
+def control_settings(v) -> dict | None:
+    """A scene's `control` settings (merged over config.yaml's `control`): only `max_joint_speed`, rad/s, one number
+    above 0 for every arm joint or 6 of them. None or an empty object gives None (the config as it is)."""
+    if v is None or v == {}:
+        return None
+    if not isinstance(v, dict) or set(v) - set(CONTROL_KEYS):
+        raise SceneError(f"control may only hold {', '.join(CONTROL_KEYS)}")
+    s = v.get("max_joint_speed")
+    if s is None:
+        return None
+    vals = s if isinstance(s, list) else [s]
+    if len(vals) != (6 if isinstance(s, list) else 1) or not all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+                                          and x > 0 for x in vals):
+        raise SceneError("control.max_joint_speed must be a number above 0 or 6 of them (rad/s)")
+    return {"max_joint_speed": [float(x) for x in s] if isinstance(s, list) else float(s)}
+
+
 def validate(settings: dict, lib: dict, cfg: dict, bundle: Path | None = None, seed: int = 0, layout: bool = False):
     bundle = Path(bundle or bundle_dir())
     if not isinstance(settings, dict):
@@ -234,6 +254,9 @@ def validate(settings: dict, lib: dict, cfg: dict, bundle: Path | None = None, s
             st["bury"] = True
     if groups:
         st["random"] = groups
+    ctl = control_settings(settings.get("control"))
+    if ctl:
+        st["control"] = ctl
     return st, dict(sorted(counts.items())), rows, expansion
 
 
@@ -340,6 +363,8 @@ def compose(settings: dict, seed: int, bundle: Path | None = None, layout: bool 
             counts[r["type"]] = counts.get(r["type"], 0) + 1
             parts[r["type"]] = asset(r["type"], bundle)
     cfg = mode_config(cfg, pile_mode(st))
+    if st.get("control"):
+        cfg = {**cfg, "control": {**cfg["control"], **st["control"]}}
     P, C = cfg["physics"], cfg["cell"]
     crate = container(st, lib, cfg)
 

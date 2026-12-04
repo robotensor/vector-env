@@ -47,6 +47,32 @@ def test_draw_follows_settings():
         assert st == scenes.settings_for(seed, D)
 
 
+def test_expert_draw_limits_the_arm_and_changes_nothing_else():
+    d = scenes.expert_draw()
+    sp = d["control"]["max_joint_speed"]
+    assert len(sp) == 6 and all(0 < v <= 3.2 for v in sp)
+    assert "control" not in scenes.default_draw(), "other competitions' scenes keep no limit"
+    for draw in ({"mode": "classic"}, None):
+        st = scenes.settings_for(3, {**(draw or {}), **d})
+        assert st["control"] == d["control"]
+        assert {k: v for k, v in st.items() if k != "control"} == scenes.settings_for(3, draw)
+    a, b = scenes.generate(1, {"mode": "classic", **d}), scenes.generate(1, {"mode": "classic"})
+    assert a["meta"]["config"]["control"]["max_joint_speed"] == sp
+    assert "max_joint_speed" not in b["meta"]["config"]["control"]
+    assert a["state_hash"] == b["state_hash"] and a["xml"] == b["xml"]
+    again = scenes.generate(1, {"mode": "classic"}, settings=scenes.settings_for(1, {"mode": "classic", **d}))
+    assert again["meta"] == a["meta"]
+
+
+def test_control_settings_are_checked():
+    from vector_env.compose import control_settings
+    assert control_settings(None) is None and control_settings({}) is None
+    assert control_settings({"max_joint_speed": 2}) == {"max_joint_speed": 2.0}
+    for bad in ({"hz": 10}, {"max_joint_speed": 0}, {"max_joint_speed": [1, 2]}, {"max_joint_speed": [2]}, {"max_joint_speed": True}, [1]):
+        with pytest.raises(SceneError):
+            control_settings(bad)
+
+
 def test_task_rules():
     t = rules.task()
     assert t["time_limit_s"] == 15 and t["human_limit_s"] == 20 and t["max_rows"] == 300 and t["control_hz"] == 20

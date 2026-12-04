@@ -23,6 +23,12 @@ Modules moved together from `vector_env/`, so relative imports between them are 
 
 ## 2. Names callers use
 
+Joint speed: `scenes.expert_draw()` (env.yaml `expert_draw`, the draw overrides of Expert scenes, now
+`control.max_joint_speed` of a UR10e: 2.0944, 2.0944, 3.1416, 3.1416, 3.1416, 3.1416 rad/s); `compose.control_settings`
+and `CONTROL_KEYS` check a draw's `control`, which goes into the scene's settings and `meta.config.control`; a draw
+without it makes the same scenes as before. In JS, `limits(cell)` adds `max_joint_speed` when the scene has it, and
+`appliedRows(cell, flat, q0)` applies it from the start targets `q0`.
+
 These names and their behaviour are unchanged (old and new import paths, see the repository spec):
 
 - `scenes`: `generate`, `draw_index`, `draw_scene`, `seed_for`, `SEED_TRIES`, `env_info`, `scene_cache_root`,

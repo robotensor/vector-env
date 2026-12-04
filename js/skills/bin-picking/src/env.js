@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mujoco, bundleFiles } from '@vector/sim/node.js';
-import { Cell, Episode, Camera, pickTarget, classify, segBytes, b64encode, b64ToF64, CTRL, isPile, replayPicks, pickCount } from '@vector/sim';
+import { Cell, Episode, Camera, pickTarget, classify, segBytes, b64encode, b64ToF64, CTRL, isPile, replayPicks, pickCount, jointSpeeds, limitTargets } from '@vector/sim';
 
 export const FORMAT = 'vector-expert/2';
 // pile scenes: several picks per scene
@@ -65,12 +65,24 @@ export function ctrlRanges(cell) {
   return out;
 }
 
-export function appliedRows(cell, flat) {
+// The rows as the simulator applied them: each value clamped to its range; in a scene with control.max_joint_speed, each
+// arm target also moved at most that speed x tick_s from the one before, starting at `q0` (the arm targets in force
+// when the first row came, `cell.ctrl()` at the start).
+export function appliedRows(cell, flat, q0 = null) {
   const lim = ctrlRanges(cell), out = Float64Array.from(flat);
   for (let k = 0; k < out.length; k++) {
     const [lo, hi] = lim[k % CTRL];
     const x = Math.min(hi, Math.max(lo, out[k]));
     out[k] = x === 0 ? 0 : x;
+  }
+  const sp = jointSpeeds(cell.cfg);
+  if (!sp) return out;
+  if (!q0) throw new Error('appliedRows: a speed-limited scene needs the starting arm targets');
+  let prev = Array.from(q0).slice(0, 6);
+  for (let r = 0; r + CTRL <= out.length; r += CTRL) {
+    const row = limitTargets(prev, out.subarray(r, r + CTRL), sp, cell.meta.tick_s, lim.slice(0, 6));
+    for (let k = 0; k < 6; k++) out[r + k] = row[k];
+    prev = row.slice(0, 6);
   }
   return out;
 }
@@ -90,7 +102,10 @@ export function outOfRange(cell, flat, eps = 1e-9) {
 
 export function limits(cell) {
   const tickS = cell.meta.tick_s, t = cell.cfg.rules.try_s;
-  return { time_limit_s: t, control_hz: Math.round(1 / tickS), tick_s: tickS, max_rows: Math.ceil(t / tickS - 1e-9) };
+  const out = { time_limit_s: t, control_hz: Math.round(1 / tickS), tick_s: tickS, max_rows: Math.ceil(t / tickS - 1e-9) };
+  const sp = jointSpeeds(cell.cfg);
+  if (sp) out.max_joint_speed = sp;
+  return out;
 }
 
 export function settle(cell, seed) {

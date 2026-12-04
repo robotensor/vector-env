@@ -246,6 +246,7 @@ export class Session {
       this.cell = this.cells.get(sc);
       setLimit(this.cell, job.time_limit_s);
       this.ep = restore(this.cell, sc);
+      this.q0 = this.cell.ctrl();
     } catch (e) {
       return { result: this._done('scene_error', String(e.message || e)) };
     }
@@ -297,12 +298,12 @@ export class Session {
       const flat = Float64Array.from(this.rows.flat());
       res.ctrl = flat.length ? b64encode(new Uint8Array(flat.buffer)) : '';
       res.n = this.rows.length;
-      res.ctrl_applied = flat.length ? b64encode(new Uint8Array(appliedRows(this.cell, flat).buffer)) : '';
+      res.ctrl_applied = flat.length ? b64encode(new Uint8Array(appliedRows(this.cell, flat, this.q0).buffer)) : '';
       return;
     }
     if (ep.lastTry) { res.ctrl = ep.lastTry.seg.ctrl; res.n = ep.lastTry.ticks; }
     else if (ep.cur) { res.n = ep.cur.ticks; res.ctrl = Buffer.from(Float64Array.from(ep.cur.ctrl).buffer).toString('base64'); }
-    res.ctrl_applied = res.ctrl ? b64encode(new Uint8Array(appliedRows(this.cell, b64ToF64(res.ctrl)).buffer)) : '';
+    res.ctrl_applied = res.ctrl ? b64encode(new Uint8Array(appliedRows(this.cell, b64ToF64(res.ctrl), this.q0).buffer)) : '';
     res.tick = ep.cur ? ep.cur.ticks : ep.lastTry ? ep.lastTry.ticks : 0;
     res.t = round(res.tick * this.tickS);
   }

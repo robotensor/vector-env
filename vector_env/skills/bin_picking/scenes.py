@@ -110,7 +110,7 @@ def settings_for(seed: int, draw: dict | None = None, bundle=None) -> dict:
     D = {**default_draw(), **(draw or {})}
     b = str(assets.bundle_dir() if bundle is None else assets.resolve(bundle))
     if D.get("mode") == "pile":
-        return _pile_settings(seed, pile_draw(draw), b)
+        return _with_control(_pile_settings(seed, pile_draw(draw), b), D)
     ids = _ids(b, *map(float, D["size_mm"]), float(D["mid_mm"]), *map(float, D["mass"]))
     rng = np.random.default_rng(int(seed))
     total = int(rng.integers(D["count"][0], D["count"][1] + 1))
@@ -120,7 +120,19 @@ def settings_for(seed: int, draw: dict | None = None, bundle=None) -> dict:
     out = {"crate": D["crate"], "parts": {a: int(n) for a, n in zip(chosen, counts)}}
     if D.get("crate_pose"):
         out["crate_pose"] = dict(D["crate_pose"])
+    return _with_control(out, D)
+
+
+def _with_control(out: dict, D: dict) -> dict:
+    """The draw's `control` (the arm's joint speed limit) goes into the scene's settings as it is."""
+    if D.get("control"):
+        out["control"] = copy.deepcopy(D["control"])
     return out
+
+
+def expert_draw() -> dict:
+    """The draw overrides scenes of the Expert competition are made with now (env.yaml `expert_draw`), over `draw`."""
+    return copy.deepcopy(env_config().get("expert_draw") or {})
 
 
 def _compose(settings: dict, seed: int, bundle: Path) -> dict:

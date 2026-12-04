@@ -7,7 +7,7 @@ control rows step by step. Skill id `bin-picking`; its spec is [spec.md](spec.md
 
 | path | what |
 |---|---|
-| `vector_env/skills/bin_picking/` | the Python modules, `env.yaml` (task, draw, harness, asset pin), `config.yaml` (cell physics and rules), `build/` (the asset builder) |
+| `vector_env/skills/bin_picking/` | the Python modules, `env.yaml` (task, draw, expert_draw, harness, asset pin), `config.yaml` (cell physics and rules), `build/` (the asset builder) |
 | `js/skills/bin-picking/src/`, `js/skills/bin-picking/bin/` | the Node code and the processes Python talks to |
 | [`example/`](example/README.md) | an almost blind example expert and its Dockerfile |
 | `skills/bin-picking/tests/`, `js/skills/bin-picking/test/` | the Python and Node tests |
@@ -146,8 +146,11 @@ vector-env assets pull [--version V] [--sha256 SHA] [--source S] [--force] | dir
   for each failed scene it prints a `why` line.
 - `replay` re-simulates a stored result's rows on its scene and prints the outcome; `--trace FILE` also writes the
   scene's trace and prints why it ended.
-- `--draw` overrides the random draw (`draw` in `vector_env/skills/bin_picking/env.yaml`) to experiment; the round
-  uses the defaults.
+- `--draw` overrides the random draw (`draw` in `vector_env/skills/bin_picking/env.yaml`) to experiment. The Expert
+  round uses the defaults with `expert_draw` over them (`scenes.expert_draw()`): now the arm's joint speed limit,
+  `control.max_joint_speed`. `vector-miner eval` draws the same way; here, pass it with `--draw`.
+- A draw's `control` (only `max_joint_speed`: rad/s, 6 numbers or one for every joint) goes into the scene's settings
+  and over config.yaml's `control` in `meta.config`; the scene's pile is the same with or without it.
 
 ### Inspect a failure
 
@@ -445,7 +448,7 @@ scene, below); every other scene uses `vector-expert/2`.
 
 ```
 -> {"type":"start","format":"vector-expert/2","scene":{scene_id,xml,meta},"checkpoint","state_hash","target",
-    "tick":0,"t":0,"qpos","qvel","obs":{width,height,camera,depth,seg,rgb},"limits":{time_limit_s,control_hz,tick_s,max_rows}}
+    "tick":0,"t":0,"qpos","qvel","obs":{width,height,camera,depth,seg,rgb},"limits":{time_limit_s,control_hz,tick_s,max_rows,max_joint_speed?}}
 <- {"type":"act","rows":[[q1..q6,grip],...],"obs":false}
 -> {"type":"state","tick","t","qpos","qvel","obs"?}
 -> {"type":"end","outcome","t","tick"}
@@ -466,8 +469,13 @@ scene, below); every other scene uses `vector-expert/2`.
   hex, 16 digits; no rows gives `cbf29ce484222325`. Results the expert never ran for (image or docker problems,
   harness crashes) have `action_hash: null`.
 - A row is 6 arm joint targets (rad) and the grip, 0 (open) to 1 (closed); one row per tick of 1/20 s.
+- **Joint speed.** In a scene with `control.max_joint_speed` (then also in `limits.max_joint_speed`: rad/s per arm
+  joint, now 2.0944, 2.0944, 3.1416, 3.1416, 3.1416, 3.1416 for Expert scenes), each arm target moves at most that
+  speed × 0.05 s from the target before it; a farther target is approached at that rate. The grip is not limited.
 - **Applied rows.** Every result also has `ctrl_applied`: the rows of `ctrl` as the simulator applied them, each arm
-  value clamped to its actuator `ctrlrange` and the grip to 0..1, `-0` as `0`. `ctrl` and `action_hash` stay the rows
+  value clamped to its actuator `ctrlrange` and the grip to 0..1, `-0` as `0`, and in a speed-limited scene each arm
+  value moved at most the joint speed × 0.05 s from the row before (from the targets in force at the start:
+  `appliedRows(cell, flat, q0)`). `ctrl` and `action_hash` stay the rows
   the expert sent.
 - `rows: []` holds the last row until the rules decide. `"obs": true` adds an image to the next state.
 - `obs.depth` is uint16 little-endian (units of `camera.depth_unit`); `obs.seg` is uint8 per pixel (0 nothing or the
