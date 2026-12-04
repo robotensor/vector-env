@@ -100,8 +100,8 @@ through either name patches both. `vector_env/env.yaml` is a link to that skill'
 
 ## Rounds
 
-What miners run for a round is the git tag `<leaf-id>-r<n>` in vector-miner, vector-env and vector-sim. Round 3 of
-`bin-picking-expert` is `bin-picking-expert-r3`. Each example's `ARG VECTOR_SIM_REF=` names such a tag. Round 1 was `bin-picking-expert-r1` of vector-miner; it installed vector-env and vector-sim at `v0.1.0`.
+What miners run for a round is the git tag `<leaf-id>-r<n>` in vector-miner, vector-env and vector-sim. Round 4 of
+`bin-picking-expert` is `bin-picking-expert-r4`. Each example's `ARG VECTOR_SIM_REF=` names such a tag. Round 1 was `bin-picking-expert-r1` of vector-miner; it installed vector-env and vector-sim at `v0.1.0`.
 
 ## Tests
 

@@ -150,8 +150,8 @@ cd js && npm test
 
 ## 8. Rounds
 
-What miners run for a round is the git tag `<leaf-id>-r<n>` in vector-miner, vector-env and vector-sim (round 3 of
-`bin-picking-expert`: `bin-picking-expert-r3`). The example's `ARG VECTOR_SIM_REF=` names such a tag. No `v<number>`
+What miners run for a round is the git tag `<leaf-id>-r<n>` in vector-miner, vector-env and vector-sim (round 4 of
+`bin-picking-expert`: `bin-picking-expert-r4`). The example's `ARG VECTOR_SIM_REF=` names such a tag. No `v<number>`
 tag is used as a pin. Round 1 was `bin-picking-expert-r1` of vector-miner; it installed vector-env and vector-sim at
 `v0.1.0`.
 

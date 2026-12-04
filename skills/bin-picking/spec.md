@@ -101,7 +101,7 @@ Module-level names that callers patch stay module-level and are read at call tim
 - `skills/bin-picking/example/package.json`: `"@vector/sim": "file:../../../../vector-sim/js"` (vector-sim beside
   this checkout); `package-lock.json` regenerated.
 - `Dockerfile`: `ARG VECTOR_SIM_GIT=https://github.com/robotensor/vector-sim`, `ARG
-  VECTOR_SIM_REF=bin-picking-expert-r3`; fetches vector-sim at the ref into `/vector-sim` and runs `npm ci` in its
+  VECTOR_SIM_REF=bin-picking-expert-r4`; fetches vector-sim at the ref into `/vector-sim` and runs `npm ci` in its
   `js/`; `WORKDIR /x/skills/bin-picking/example`; copies `package.json`, `package-lock.json` and `*.mjs`; `npm ci
   --omit=dev`; `ENV VECTOR_SIM_BUNDLE=/bundle HOME=/tmp`; `USER 65534:65534`; `ENTRYPOINT ["node", "solve.mjs"]`.
 - `solve.mjs` sends the same rows for the same messages; it also runs the `vector-expert/3` loop (on each `pick`

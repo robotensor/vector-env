@@ -35,7 +35,7 @@ scripts/setup.sh            # vector-sim next to this folder (cloned at the roun
 ```
 
 `setup.sh` clones vector-sim at `VECTOR_SIM_REF`, the tag `ARG VECTOR_SIM_REF=` in `skills/bin-picking/example/Dockerfile`
-(round 3: `bin-picking-expert-r3`): one pin, so local runs, the example image and the round's harness use the same
+(round 4: `bin-picking-expert-r4`): one pin, so local runs, the example image and the round's harness use the same
 simulator. `VECTOR_SIM_REF=<tag, branch or sha>` overrides the pin, `VECTOR_SIM_GIT` the repository.
 
 ## Asset bundle
