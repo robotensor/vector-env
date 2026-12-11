@@ -12,7 +12,7 @@ the shared parts; each skill has its own spec (`skills/<skill>/spec.md`).
 | `vector_env/__main__.py` | `python -m vector_env` = the `vector-env` command |
 | `vector_env/command.py` | the `vector-env` command (section 3) |
 | `vector_env/skills/__init__.py` | the skill registry (section 2) |
-| `vector_env/skills/<skill_py>/` | one skill's Python code and data (`bin_picking`) |
+| `vector_env/skills/<skill_py>/` | one skill's Python code and data (`bin_picking`, `clutter_push`) |
 | old module paths in `vector_env/` | section 4 |
 | `js/package.json`, `js/package-lock.json` | `@vector/env` (package root unchanged) |
 | `js/skills/<skill>/{src,bin,test}/` | one skill's Node code |
@@ -21,17 +21,21 @@ the shared parts; each skill has its own spec (`skills/<skill>/spec.md`).
 | `tests/` | shared tests (registry, command, old paths, `setup.sh`) |
 | `scripts/setup.sh`, `pyproject.toml`, `requirements.lock`, `README.md`, `spec.md` | the repository |
 
-Skills: `bin-picking` (`vector_env/skills/bin_picking/`, `js/skills/bin-picking/`, `skills/bin-picking/`).
+Skills: `bin-picking` (`vector_env/skills/bin_picking/`, `js/skills/bin-picking/`, `skills/bin-picking/`),
+`clutter-push` (`vector_env/skills/clutter_push/`, `js/skills/clutter-push/`, `skills/clutter-push/`). A skill holds
+only the folders it uses (`clutter-push` has no `example/`). A skill copies the code it needs from another rather than
+importing it; adding one changes no file of another.
 
 Shared code names no skill. The only shared files that name one are the old paths of section 4, the
-compatibility entries of `js/package.json` (section 5) and the tests of those.
+compatibility entries of `js/package.json` (section 5), the registry's `DEFAULT` (section 2) and the tests of those.
 
 ## 2. Skill registry
 
 ```python
 vector_env.skills.available() -> dict[str, types.ModuleType]   # {skill id: skill package}, sorted by id
 vector_env.skills.get(skill_id: str) -> types.ModuleType        # KeyError("unknown skill X (installed: a, b)")
-vector_env.skills.default() -> str | None                       # $VECTOR_ENV_SKILL, else the only skill, else None
+vector_env.skills.default() -> str | None                       # $VECTOR_ENV_SKILL, else DEFAULT when installed, else the only skill, else None
+vector_env.skills.DEFAULT: str | None                           # the registry setting: now "bin-picking"
 ```
 
 - A skill is a subpackage `vector_env.skills.<skill_py>` whose `__init__` defines `ID` (kebab-case) with
@@ -53,13 +57,13 @@ vector-env skills
   `vector_env.skills.default()`. `--skill` with no ID exits 2 with `vector-env: --skill needs an ID`.
 - `skills` prints one JSON line `{"skills": [<ids>], "default": <id or null>}` and exits 0.
 - An unknown skill exits 2 with `vector-env: unknown skill X (installed: a, b)`.
-- No skill chosen while several are installed: `-h` or `--help` prints the command's own usage
+- No skill chosen, no default installed and several skills installed: `-h` or `--help` prints the command's own usage
   (`usage: vector-env [--skill ID] <command> [args...]` / `vector-env skills`) and exits 0; any other command line
   exits 2 with `vector-env: several skills are installed (a, b): give --skill ID or set VECTOR_ENV_SKILL`.
 - No skill installed at all: exit 2 with `vector-env: no skill is installed` (`-h` and `--help` print the usage).
 - Otherwise it returns `get(id).cli.main(rest, prog="vector-env")`: commands, flags, output and exit codes are
-  the skill's. With one skill installed every earlier command line works unchanged, and `-h` with no command
-  shows that skill's help.
+  the skill's. With `DEFAULT` installed (or one skill only) every earlier command line works unchanged and runs
+  that skill, and `-h` with no command shows its help.
 
 ## 4. Old module paths
 

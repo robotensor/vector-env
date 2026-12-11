@@ -9,6 +9,7 @@ npm package, `@vector/env`, hold every skill; each skill has its own folders and
 | skill | docs | Python | Node | shorter paths |
 |---|---|---|---|---|
 | `bin-picking` | [skills/bin-picking/README.md](skills/bin-picking/README.md) | `vector_env.skills.bin_picking` | `js/skills/bin-picking/` | `vector_env.<module>`, `vector_env/env.yaml`, `@vector/env` |
+| `clutter-push` | [skills/clutter-push/README.md](skills/clutter-push/README.md) | `vector_env.skills.clutter_push` | `js/skills/clutter-push/` | |
 
 ## Layout
 
@@ -73,11 +74,12 @@ vector-env skills
 ```
 
 - `vector-env skills` prints the installed skills and the default one as one JSON line, e.g.
-  `{"skills": ["bin-picking"], "default": "bin-picking"}`.
+  `{"skills": ["bin-picking", "clutter-push"], "default": "bin-picking"}`.
 - `--skill ID` (or `--skill=ID`) comes before the command. Without it the skill is `VECTOR_ENV_SKILL`, else the
-  only skill installed. With one skill installed every command works without `--skill`.
-- An unknown skill exits 2 with `vector-env: unknown skill X (installed: ...)`. With several skills installed and
-  none chosen, `vector-env -h` prints the usage above and any other command exits 2 with
+  default skill (the registry's `DEFAULT`, now `bin-picking`), else the only skill installed. So every command
+  without `--skill` runs `bin-picking` as before; `clutter-push` needs `--skill clutter-push`.
+- An unknown skill exits 2 with `vector-env: unknown skill X (installed: ...)`. With several skills installed, none
+  chosen and no default among them, `vector-env -h` prints the usage above and any other command exits 2 with
   `vector-env: several skills are installed (...): give --skill ID or set VECTOR_ENV_SKILL`.
 - The commands, flags, output and exit codes are the skill's: see its README.
 - `python -m vector_env` is the same command.
@@ -89,7 +91,7 @@ from vector_env import skills
 
 skills.available()          # {skill id: package}, sorted by id
 skills.get("<skill>")       # one skill's package (KeyError for an unknown id)
-skills.default()            # VECTOR_ENV_SKILL, else the only skill, else None
+skills.default()            # VECTOR_ENV_SKILL, else skills.DEFAULT when installed, else the only skill, else None
 ```
 
 A skill's modules are `vector_env.skills.<skill_py>.<module>` (`<skill_py>` is the id with `_` for `-`). The
