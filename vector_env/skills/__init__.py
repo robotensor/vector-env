@@ -6,6 +6,9 @@ import os
 import pkgutil
 import types
 
+# The registry setting: the skill a command runs when none is chosen and several are installed.
+DEFAULT = "bin-picking"
+
 
 def available() -> dict[str, types.ModuleType]:
     """{skill id: skill package} of every installed skill, sorted by id."""
@@ -29,9 +32,11 @@ def get(skill_id: str) -> types.ModuleType:
 
 
 def default() -> str | None:
-    """$VECTOR_ENV_SKILL, else the only installed skill, else None."""
+    """$VECTOR_ENV_SKILL, else DEFAULT when it is installed, else the only installed skill, else None."""
     chosen = os.environ.get("VECTOR_ENV_SKILL")
     if chosen:
         return chosen
     skills = available()
+    if DEFAULT in skills:
+        return DEFAULT
     return next(iter(skills)) if len(skills) == 1 else None

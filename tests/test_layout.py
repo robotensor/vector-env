@@ -12,7 +12,7 @@ import pytest
 
 import vector_env
 from vector_env import command, skills
-from vector_env.skills import bin_picking
+from vector_env.skills import bin_picking, clutter_push
 
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / "vector_env"
@@ -20,8 +20,10 @@ MODULES = ("assets", "cli", "compose", "harness", "library", "node", "policy", "
            "build")
 ALIAS_FILES = {m: PKG / "build" / "__init__.py" if m == "build" else PKG / f"{m}.py" for m in MODULES}
 ALIASES = set(ALIAS_FILES.values())
-SEVERAL = ("vector-env: several skills are installed (bin-picking, other-skill): give --skill ID or set "
-           "VECTOR_ENV_SKILL")
+INSTALLED = "bin-picking, clutter-push"
+SEVERAL = (f"vector-env: several skills are installed ({INSTALLED}): give --skill ID or set VECTOR_ENV_SKILL")
+SEVERAL_MORE = (f"vector-env: several skills are installed ({INSTALLED}, other-skill): give --skill ID or set "
+                "VECTOR_ENV_SKILL")
 
 
 def _run(*args: str) -> subprocess.CompletedProcess:
@@ -94,15 +96,15 @@ def test_old_paths_resolve_on_a_threaded_first_import():
         assert p.returncode == 0 and p.stdout == "[]\n", p
 
 
-def test_the_registry_lists_bin_picking(monkeypatch):
+def test_the_registry_lists_the_skills(monkeypatch):
     monkeypatch.delenv("VECTOR_ENV_SKILL", raising=False)
-    assert skills.available() == {"bin-picking": bin_picking}
-    assert skills.get("bin-picking") is bin_picking
-    assert bin_picking.ID == "bin-picking"
+    assert skills.available() == {"bin-picking": bin_picking, "clutter-push": clutter_push}
+    assert skills.get("bin-picking") is bin_picking and skills.get("clutter-push") is clutter_push
+    assert bin_picking.ID == "bin-picking" and clutter_push.ID == "clutter-push"
     with pytest.raises(KeyError) as e:
         skills.get("x")
-    assert e.value.args[0] == "unknown skill x (installed: bin-picking)"
-    assert skills.default() == "bin-picking"
+    assert e.value.args[0] == f"unknown skill x (installed: {INSTALLED})"
+    assert skills.DEFAULT == "bin-picking" and skills.default() == "bin-picking"
     monkeypatch.setenv("VECTOR_ENV_SKILL", "other")
     assert skills.default() == "other"
 
@@ -126,12 +128,14 @@ def two_skills(tmp_path, monkeypatch):
 
 
 def test_a_second_skill_needs_a_choice(two_skills, monkeypatch, capsys):
-    assert list(skills.available()) == ["bin-picking", "other-skill"]
+    assert list(skills.available()) == ["bin-picking", "clutter-push", "other-skill"]
+    assert skills.default() == "bin-picking"
+    monkeypatch.setattr(skills, "DEFAULT", None)
     assert skills.default() is None
     assert command.main(["scene", "--seed", "1"]) == 2
-    assert capsys.readouterr().err == SEVERAL + "\n"
+    assert capsys.readouterr().err == SEVERAL_MORE + "\n"
     assert command.main([]) == 2
-    assert capsys.readouterr().err == SEVERAL + "\n"
+    assert capsys.readouterr().err == SEVERAL_MORE + "\n"
     assert command.main(["-h"]) == 0
     assert capsys.readouterr().out.startswith("usage: vector-env [--skill ID] <command> [args...]\n")
     assert command.main(["--skill", "other-skill", "go", "--fast"]) == 7
@@ -142,18 +146,29 @@ def test_a_second_skill_needs_a_choice(two_skills, monkeypatch, capsys):
     assert command.main(["go"]) == 7
     assert capsys.readouterr().out == "vector-env go\n"
     assert command.main(["skills"]) == 0
-    assert json.loads(capsys.readouterr().out) == {"skills": ["bin-picking", "other-skill"], "default": "other-skill"}
+    assert json.loads(capsys.readouterr().out) == {"skills": ["bin-picking", "clutter-push", "other-skill"],
+                                                   "default": "other-skill"}
 
 
 def test_the_command(monkeypatch, capsys):
     monkeypatch.delenv("VECTOR_ENV_SKILL", raising=False)
     assert command.main(["skills"]) == 0
-    assert capsys.readouterr().out == '{"skills": ["bin-picking"], "default": "bin-picking"}\n'
+    assert capsys.readouterr().out == '{"skills": ["bin-picking", "clutter-push"], "default": "bin-picking"}\n'
+    with pytest.raises(SystemExit) as e:
+        command.main(["--version"])
+    assert e.value.code == 0 and capsys.readouterr().out == vector_env.__version__ + "\n"
+    monkeypatch.setattr(skills, "DEFAULT", None)
+    assert command.main(["scene", "--seed", "1"]) == 2
+    assert capsys.readouterr().err == SEVERAL + "\n"
+    monkeypatch.setattr(skills, "DEFAULT", "clutter-push")
+    assert command.main(["pin", "--bundle", "/nowhere"]) == 2
+    assert capsys.readouterr().err.startswith("vector-env: ")
+    monkeypatch.setattr(skills, "DEFAULT", "bin-picking")
     assert command.main(["--skill", "x", "scene", "--seed", "1"]) == 2
-    assert capsys.readouterr().err == "vector-env: unknown skill x (installed: bin-picking)\n"
+    assert capsys.readouterr().err == f"vector-env: unknown skill x (installed: {INSTALLED})\n"
     monkeypatch.setenv("VECTOR_ENV_SKILL", "x")
     assert command.main(["scene", "--seed", "1"]) == 2
-    assert capsys.readouterr().err == "vector-env: unknown skill x (installed: bin-picking)\n"
+    assert capsys.readouterr().err == f"vector-env: unknown skill x (installed: {INSTALLED})\n"
     monkeypatch.delenv("VECTOR_ENV_SKILL")
     with pytest.raises(SystemExit) as e:
         command.main(["--skill", "bin-picking", "--version"])
@@ -178,10 +193,13 @@ def test_the_command_runs_as_a_module():
     p = _run("-m", "vector_env", "--help")
     assert p.returncode == 0 and p.stdout.startswith("usage: vector-env [-h] [--version] {scene,run,replay,assets}"), p
     assert _run("-m", "vector_env.cli", "--help").stdout == p.stdout
+    assert _run("-m", "vector_env", "--skill", "bin-picking", "--help").stdout == p.stdout
+    p = _run("-m", "vector_env", "--skill", "clutter-push", "--help")
+    assert p.returncode == 0 and p.stdout.startswith("usage: vector-env [-h] [--version] {scene,verify,pin}"), p
     p = _run("-m", "vector_env", "skills")
-    assert p.returncode == 0 and p.stdout == '{"skills": ["bin-picking"], "default": "bin-picking"}\n'
+    assert p.returncode == 0 and p.stdout == '{"skills": ["bin-picking", "clutter-push"], "default": "bin-picking"}\n'
     p = _run("-m", "vector_env", "--skill", "x", "scene", "--seed", "1")
-    assert p.returncode == 2 and p.stderr == "vector-env: unknown skill x (installed: bin-picking)\n"
+    assert p.returncode == 2 and p.stderr == f"vector-env: unknown skill x (installed: {INSTALLED})\n"
     p = _run("-m", "vector_env.build", "--help")
     assert p.returncode == 0 and p.stdout.startswith("usage: python -m vector_env.build"), p
     assert _run("-m", "vector_env.skills.bin_picking.build", "--help").returncode == 0
@@ -211,7 +229,8 @@ def test_package_data_and_test_options():
     globs = meta["tool"]["setuptools"]["package-data"]["vector_env"]
     found = {p.relative_to(PKG).as_posix() for g in globs for p in PKG.glob(g)}
     assert {"env.yaml", "skills/bin_picking/env.yaml", "skills/bin_picking/config.yaml",
-            "skills/bin_picking/build/materials.yaml"} <= found
+            "skills/bin_picking/build/materials.yaml", "skills/clutter_push/env.yaml",
+            "skills/clutter_push/config.yaml"} <= found
     assert meta["tool"]["pytest"]["ini_options"] == {"testpaths": ["tests", "skills"],
                                                      "norecursedirs": ["node_modules", ".*", "*.egg-info"]}
 
@@ -226,8 +245,13 @@ def test_shared_code_names_no_skill():
     shared = [p for p in PKG.rglob("*.py") if "__pycache__" not in p.parts
               and not (p.is_relative_to(PKG / "skills") and p.parent != PKG / "skills")]
     assert PKG / "command.py" in shared and PKG / "skills" / "__init__.py" in shared
+    registry = PKG / "skills" / "__init__.py"
+
+    def text(p: Path) -> str:  # the registry names one skill: its DEFAULT setting
+        t = p.read_text()
+        return t.replace('DEFAULT = "bin-picking"', "", 1) if p == registry else t
     named = [p.relative_to(ROOT).as_posix() for p in shared if p not in ALIASES
-             and ("bin_picking" in p.read_text() or "bin-picking" in p.read_text())]
+             and ("bin_picking" in text(p) or "bin-picking" in text(p))]
     assert named == []
 
 

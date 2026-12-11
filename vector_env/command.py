@@ -10,7 +10,8 @@ from . import skills
 USAGE = """usage: vector-env [--skill ID] <command> [args...]
        vector-env skills
 
-Runs a command of one skill. Without --skill the skill is $VECTOR_ENV_SKILL, else the only installed skill.
+Runs a command of one skill. Without --skill the skill is $VECTOR_ENV_SKILL, else the default skill
+(`vector-env skills` names it), else the only installed skill.
 
   skills       print the installed skills and the default one as one JSON line
   --skill ID   the skill whose command runs (given before the command)
