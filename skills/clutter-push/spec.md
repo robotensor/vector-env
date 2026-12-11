@@ -1,8 +1,8 @@
 # vector-env: clutter-push spec
 
-The clutter-push environment: scenes, settings and the replay verifier. Skill id `clutter-push`. One part among
-4, 8 or 12 parts lying flat on an open table is the target; it must be pushed and turned to its goal pose (x, y, yaw
-on the table) without grasping it, with the arm, gripper and control rows of bin-picking. The engine and its rules are vector-sim's
+The clutter-push environment: scenes, settings and the replay verifier. Skill id `clutter-push`. One part in a dense
+patch of parts lying flat on an open table is the target; it must be pushed and turned to its goal pose (x, y, yaw
+on the table) through the other parts, which leave it no clean way, without grasping it, with the arm, gripper and control rows of bin-picking. The engine and its rules are vector-sim's
 `js/skills/clutter-push/` (its spec holds the rules); this spec covers what this repository adds.
 
 ## 1. Files
@@ -18,7 +18,7 @@ on the table) without grasping it, with the arm, gripper and control rows of bin
 | `js/skills/clutter-push/src/env.js` | settle, restore and verify on the vector-sim engine |
 | `js/skills/clutter-push/bin/` | `sim.mjs` (`ping`, `settle`, `verify`) and `verifier.mjs` (`ping`, `pin`, `prepare`, `probe`, `verify`): the processes Python talks to, one JSON line per message |
 | `js/skills/clutter-push/test/env.test.js` | the Node tests |
-| `skills/clutter-push/tests/` | the Python tests, `conftest.py` and `data/logs.json` |
+| `skills/clutter-push/tests/` | the Python tests, `conftest.py`, `data/logs.json` and `data/task2.json.gz` |
 | `skills/clutter-push/README.md`, `spec.md` | the documentation |
 
 The skill copies what it needs from bin-picking (assets, library, node, settings, the verifier) and imports nothing
@@ -28,24 +28,35 @@ phone controller.
 ## 2. Settings
 
 env.yaml `task.time_limit_s` (now 60) is the time limit of a try: `meta.config.rules.try_s`. env.yaml `task.version`
-(now 2: the open table) goes into every scene's `env.task`; a server takes the scenes of another task out of play.
+(now 3: the dense patch; 2 was the open table with 4, 8 or 12 parts) goes into every scene's `env.task`; a server
+takes the scenes of another task out of play. Scenes of an earlier task keep replaying as they were: a scene carries
+its whole model, checkpoint and rules.
 
-env.yaml `draw` (a scene's draw is it with the `draw` overrides of a call over it; `place` and `goal` merge key by
-key):
+env.yaml `draw` (a scene's draw is it with the `draw` overrides of a call over it; `place`, `goal`, `block`, `pile`
+and `clutter` merge key by key, `tiers` is replaced whole):
 
 | key | now | meaning |
 |---|---|---|
-| `counts` | [4, 8, 12] | parts in a scene: `counts[seed mod 3]`, so the tiers take turns over the seeds |
-| `count` | none | optional: one number of parts for every seed |
-| `place.region` | x [0.6, 0.9], y [-0.3, 0.3] | where the target's footprint centre starts (m, robot base frame) |
-| `place.area` | x [0.45, 1.1], y [-0.5, 0.5] | where the other parts' and the goal's footprint centres may be |
-| `place.reach` | [0.45, 1.05] | every centre within this horizontal distance of the robot base axis (m) |
+| `tiers` | `{parts: 28, gap: 0.03}`, `{parts: 28, gap: 0.02}`, `{parts: 28, gap: 0.01}` | the density levels: `tiers[seed mod 3]`, so they take turns over the seeds. `parts`: parts drawn for the layer (the target among them); `gap`: the least gap between two parts' footprints (m) |
+| `tier` | none | optional: one tier (an index of `tiers`) for every seed |
+| `clutter.min_height` | 0.03 | a part other than the target is at least this high lying flat (its smallest side, m) |
+| `clutter.min_width` | 0.06 | ... and at least this wide (its second side, m) |
+| `place.patch` | x [0.35, 0.95], y [-0.3, 0.3] | the work area: every footprint centre lies in it (m, robot base frame) |
+| `place.region` | x [0.5, 0.8], y [-0.15, 0.15] | where the target's start and its goal (footprint centres) may be |
+| `place.reach` | [0.35, 1.0] | every centre within this horizontal distance of the robot base axis (m) |
 | `place.edge` | 0.05 | every footprint keeps this much from the table's edges (m) |
-| `place.spacing` | 0.02 | the parts' footprints keep this much from each other (m) |
-| `place.tries` | 400 | spot draws per part before the scene is refused |
-| `goal.min_dist` | 0.15 | the goal is at least this far from the start (m); its yaw is any |
-| `goal.clear` | 0.02 | the goal footprint keeps this much from every other part's (m) |
-| `goal.tries` | 400 | goal draws before the scene is refused |
+| `place.tries` | 300 | spot draws per part (the start and each part of the layer) |
+| `goal.min_dist` | 0.15 | the goal is at least this far from the start (m) |
+| `goal.apart` | 0.08 | the goal's footprint keeps this much from the start's (m) |
+| `goal.turn` | 0.785398 (45°) | the goal is turned from the start by at least this much, modulo the target's symmetry (rad) |
+| `goal.clear` | 0.015 | the start and goal footprints keep this much from every other part's (m) |
+| `goal.near` | 0.03 | at least one other part's footprint comes this close to the goal's (m) |
+| `goal.tries` | 400 | goal draws per layout |
+| `block.grid` | 0.002 | the cell of the no-clean-path check (m) |
+| `block.margin` | 0.01 | the margin of the no-clean-path check (m) |
+| `block.layouts` | 6 | layouts drawn before the scene is refused |
+| `pile.parts` | 0 | parts drawn to rest on the others (0: a single layer) |
+| `pile.tries` | 200 | spot draws per piled part |
 | `control` | none | optional: `max_joint_speed` (rad/s, one or 6 numbers), as bin-picking's |
 | `rules` | none | optional: any key of config.yaml `rules` |
 
@@ -66,13 +77,14 @@ scenes.generate(seed, draw=None, *, settings=None, bundle=None) -> dict
 scenes.draw_scene(seed0, draw=None, *, tries=SEED_TRIES, ...) -> (scene | None, last error)
 scenes.draw_index(seed, index, draw=None, *, salt="", tries=SEED_TRIES, ...) -> (scene | None, last error)
 scenes.seed_for(seed, index, salt="") -> int      # sha256 of f"{salt}:{seed}:{index}", first 6 bytes
-scenes.count_for(seed, draw=None) -> int           # 4, 8 or 12
+scenes.tier_for(seed, draw=None) -> int            # the tier: seed mod 3, or the draw's `tier`
+scenes.count_for(seed, draw=None) -> int           # the tier's `parts` (drawn for the layer)
 scenes.settings_for(seed, draw=None, bundle=None) -> dict
 scenes.scene_digest(scene) -> str                 # sha256 of the KEYS as canonical JSON
 scenes.verify(scene, bundle=None) -> bool         # the checkpoint restores to state_hash
 ```
 
-`SEED_TRIES` is 8: `draw_scene` tries seed0, seed0 + 1, ... with seed0's number of parts and returns the first scene
+`SEED_TRIES` is 8: `draw_scene` tries seed0, seed0 + 1, ... with seed0's tier and returns the first scene
 that meets every constraint. The same seed, draw and bundle give the same scene, byte for byte.
 
 The parts (`parts.json`, written by `python -m vector_env.skills.clutter_push.pushtest`; config.yaml `push_test`):
@@ -96,29 +108,60 @@ The parts (`parts.json`, written by `python -m vector_env.skills.clutter_push.pu
 - The file also records the test settings, the counts tested and passed and why faces failed. The same bundle and
   settings give the same file.
 
-The draw of a seed (`settings_for`, generator `[seed, 0xC1A7]`): the target among `targets` and one of its faces,
-then each other part by a shape class of `clutter`, then a part of that class not drawn yet and one of its faces.
-The settings are `parts` ([{id, face}], the first is the target), `robot_q`, `push` (`place`, `goal`) and optionally
-`control` and `rules`; `compose` refuses a target that is not on the target list on that face. `compose` then
-(generator `[seed, 0x7AB1E]`):
+The draw of a seed (`settings_for`, generator `[seed, 0xC1A7]`): its tier (`tier_for`); the target among the
+`targets` faces whose symmetry lets them turn by `goal.turn` + 0.05 rad (pi / sym at least that: now symmetry 1 or
+2) and one of those faces; then each other part (the tier's `parts` - 1, then `pile.parts`) by a shape class of
+`clutter`, then a part of that class not drawn yet, at least `clutter.min_height` high and `clutter.min_width` wide,
+and one of its faces. The settings are `parts` ([{id, face}], the first is the target, the last `pile.parts` are the
+piled ones), `robot_q`, `push` (`place` with the tier's `gap`, `goal`, `block`, `pile`) and optionally `control` and
+`rules`; `compose` refuses a target that is not on the target list on that face or cannot turn by `goal.turn`.
+`compose` then (generator `[seed, 0x7AB1E]`) draws a layout, up to `block.layouts` times, the generator going on:
 
-1. lays the target flat on its face at a random yaw at a random spot of `region` where its footprint fits;
-2. draws the goal: a footprint centre in `area` at least `min_dist` from the start, a turn of any yaw;
-3. places every other part, largest first, flat on its face at a random yaw and spot of `area`, its footprint
-   `spacing` from the others and `clear` of the goal's;
-4. adds the marker: a body `goal` with a geom `goal_marker`, the target's mesh at the goal pose, which collides with
+1. the target flat on its face at a random yaw at a random spot of `region` where its footprint fits;
+2. the goal: a footprint centre in `region` at least `min_dist` from the start, its footprint `apart` from the
+   start's, turned from the start's yaw by a random amount from `turn` + 0.05 rad to pi / sym, either way;
+3. the layer: the other parts, largest first, each flat on its face at the best of `place.tries` random spots of
+   `patch` and yaws whose footprint keeps the tier's `gap` from every other part's and `goal.clear` from the start's
+   and goal's footprints. Best is the spot whose smallest margin over those limits is least, so the first parts close
+   round the start and the goal and the others pack outwards from them until the patch is full. A part with no
+   such spot is left out of the scene;
+4. the pile (only when `pile.parts` > 0): each piled part over a random part of the layer (not the target), its
+   footprint centre within half that part's footprint radius of its centre, at a random yaw, its footprint
+   `goal.clear` + 0.02 m from the start's and goal's and `gap` from the other piled parts', put `lift_gap` above the
+   highest part its footprint overlaps; one with no place in `pile.tries` draws is left out;
+5. the checks: the no-clean-path check below passes and at least one other footprint comes within `goal.near` of
+   the goal's. Else the next layout is drawn; after `block.layouts` layouts the scene is refused;
+6. the marker: a body `goal` with a geom `goal_marker`, the target's mesh at the goal pose, which collides with
    nothing.
 
-Every footprint keeps `edge` from the table's edges and every centre is within `reach`. vector-sim then settles the
-scene (`settle`). The scene is refused (`SceneError`) when a part left the table, the parts do not come to rest, the
-target does not lie flat, it came to rest nearer than `min_dist` (less 1 cm) to its goal, or another part came to rest
-on the goal (closer than `goal.clear` less 2 mm).
+Every footprint keeps `edge` from the table's edges and every centre is within `reach`. The scene holds the parts
+that found a place, in the order of the settings; `meta.settings` are the settings as drawn. vector-sim then settles
+the scene (`settle`). The scene is refused (`SceneError`) when a part left the table, the parts do not come to rest,
+the target does not lie flat, it came to rest nearer than `min_dist` (less 1 cm) to its goal or turned less than
+`turn` from it, another part came to rest on the goal (closer than `goal.clear` less 2 mm) or none within
+`goal.near` of it, or the settled footprints fail the no-clean-path check.
+
+The no-clean-path check (`compose.no_clean_path`), on footprints (the convex hull of a part's collision hulls seen
+from above):
+
+- The table top is cut into square cells of side `block.grid`; a cell whose centre lies inside another part's
+  footprint is blocked.
+- rho is the radius of a disc inside the target's footprint: the largest distance from a cell centre inside it to the
+  nearest cell centre outside it, less one cell (never more than the true inscribed radius). s and g are the centres
+  of such discs at the start and at the goal.
+- A cell is free when the distance from its centre to the nearest blocked cell centre is more than
+  rho + `block.margin` - `block.grid`. Every point where the disc keeps more than `margin` from every other footprint
+  then lies in a free cell, and a continuous way of such points passes through 8-neighbouring free cells.
+- The check passes when s and g are free and no chain of 8-neighbouring free cells joins them. Since the disc lies
+  inside the target whatever its turn, every way of the target from its start to its goal comes within `margin` of
+  another part: there is no clean path, around the patch either.
 
 The scene (`KEYS`): `scene_id` (`p<seed>-<state_hash[:8]>`), `seed`, `xml`, `meta`, `checkpoint`, `state_hash`,
 `target` (the part index), `goal` (`x`, `y`, `yaw`), `env` (`version`, `task`, `assets_version`, `assets_sha256`), and
-`push` (`start` {x, y, yaw}, `dist_m`, `dyaw_rad`, `sym`, `parts`). `meta` is `vector-scene/1` with `skill`
+`push` (`start` {x, y, yaw}, `dist_m`, `dyaw_rad`, `sym`, `parts`, `pile` (piled parts), `near` (parts within
+`goal.near` of the goal), `radius` (rho of the check)). `meta` is `vector-scene/1` with `skill`
 `clutter-push`; `meta.table` holds `x`, `y` (the top's sides), `z` (its surface), `thickness` and `floor_z`;
-`meta.push` holds `target`, `type`, `ref`, `axis`, `up`, `sym`, `radius` and `goal` (`x`, `y`, `yaw`, `cos`, `sin`,
+`meta.push` holds `target`, `type`, `ref`, `axis`, `up`, `sym`, `radius`, `pile` and `goal` (`x`, `y`, `yaw`, `cos`, `sin`,
 `pos`, `quat`); `meta.config` holds `physics`, `control`, `fill`, `rules`, `cell`.
 
 ## 4. Verify
@@ -163,13 +206,17 @@ no `assets` command.
 ## 6. Tests
 
 - `skills/clutter-push/tests/conftest.py`: `HERE`, `ROOT`, `DATA`, `needs_bundle`, the session fixture
-  `push_scenes` (seeds 3, 4, 5, 6: 4, 8, 12 and 4 parts) and `scene_of`.
+  `push_scenes` (seeds 3, 4, 5, 6: tiers 0, 1, 2 and 0), `scene_of` (a log's crafted `goal` and `rules` over its
+  scene) and `task2` (`data/task2.json.gz`: the four task-2 scenes stored whole and the logs recorded on them).
 - `test_push_scenes.py`: the same seed gives the same scene and its recorded id and hash; the constraints hold over
-  many seeds; the counts take turns; the draw settings and their checks; `rules` and `control` reach `meta.config`; the
-  footprint gap.
+  many seeds (patch, region, gap, turn, goal neighbour, task 3); the tiers take turns; the draw settings and their
+  checks; `rules` and `control` reach `meta.config`; the footprint gap; the no-clean-path check on drawn walls; pile
+  mode.
 - `test_push_parts.py`: `parts.json` is whole and comes from the bundle's candidates; the push test gives the listed
   result again for some parts that passed and some that failed; how a push is judged.
-- `test_push_verifier.py`: the recorded logs replay to their outcome, tick and hashes (each rule fires on one log: `success`, `lifted`, `pinched`, `dropped`, `disturbed`, `timed_out`);
-  a changed log is found; probe and pin; fixed `rows_hash` and chain vectors.
+- `test_push_verifier.py`: the recorded logs replay to their outcome, tick and hashes (each rule fires on one log:
+  `success`, `lifted`, `pinched`, `dropped` (with `disturb_m` 1 m, so a part can be pushed off the table),
+  `disturbed`, `timed_out`); the task-2 logs replay on their stored scenes to their recorded verdicts; a changed log
+  is found; probe and pin; fixed `rows_hash` and chain vectors.
 - `test_push_cli.py`: the commands and their exit codes.
 - `js/skills/clutter-push/test/env.test.js`: settle, restore, verify and probe in Node, on vector-sim's fixtures.

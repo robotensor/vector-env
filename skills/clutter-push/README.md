@@ -1,12 +1,15 @@
 # Clutter push
 
-Push and turn one part to its goal pose among other parts on an open table, without grasping it. Skill id `clutter-push`.
+Push and turn one part to its goal pose through a dense patch of other parts on an open table, without grasping it.
+Skill id `clutter-push`.
 
 The robot is bin-picking's: a UR10e arm with a 2-finger gripper, driven by the same phone controller and the same
-control rows (20 per second: 6 joint targets and the grip). It stands at an open table (0.9 m x 1.2 m) with 4, 8 or
-12 parts lying flat on it; one of them is the target. The target starts in a central region of 0.3 m x 0.6 m; a green
-copy of it shows its goal, a position and a yaw on the table at least 0.15 m from the start. The copy collides with
-nothing.
+control rows (20 per second: 6 joint targets and the grip). It stands at an open table (0.9 m x 1.2 m). A patch of
+0.6 m x 0.6 m in front of it is filled with parts lying flat, packed at one of three densities; one of them is the
+target. The target starts in the middle of the patch (0.3 m x 0.3 m); a green copy of it shows its goal, a position at
+least 0.15 m away and a turn of at least 45°, also in the middle, with parts close round it. The copy collides with
+nothing. Every scene passes a no-clean-path check: no way of the target from its start to its goal, around the patch
+either, keeps clear of the other parts.
 
 The spec is [spec.md](spec.md); the engine and its rules are vector-sim's `js/skills/clutter-push/`.
 
@@ -33,7 +36,7 @@ own. Hitting the table is counted (`table_hits`) but ends nothing.
 .venv/bin/vector-env --skill clutter-push scene --seed 7 > scene.json         # the scene of seed 7
 .venv/bin/vector-env --skill clutter-push scene --seed 7 --summary           # one line: id, target, goal, start
 .venv/bin/vector-env --skill clutter-push scene --seed 7 --index 3           # the round's 4th scene of seed 7
-.venv/bin/vector-env --skill clutter-push scene --seed 7 --draw '{"count": 6}'
+.venv/bin/vector-env --skill clutter-push scene --seed 7 --draw '{"tier": 2}'
 ```
 
 The same seed always gives the same scene. A seed whose draw cannot meet the constraints is refused (exit 2);
@@ -41,13 +44,21 @@ The same seed always gives the same scene. A seed whose draw cannot meet the con
 
 | setting | now |
 |---|---|
-| parts | 4, 8 or 12 (`counts`, in turn over the seeds; `count` sets one number), no part twice, each lying flat on a face |
-| the target | a part on the target list (below), its start in the region x 0.6–0.9 m, y -0.3–0.3 m at any yaw |
-| the other parts | parts on the clutter list, a shape class drawn first, anywhere in x 0.45–1.1 m, y -0.5–0.5 m, 20 mm apart |
-| the goal | at least 0.15 m from the start, any yaw, in the same area, 20 mm clear of every other part |
-| edges, reach | every footprint 50 mm in from the table's edges; every centre 0.45–1.05 m from the robot base |
+| tiers | three densities, in turn over the seeds: the parts keep at least 30, 20 or 10 mm from each other (`tiers`, `gap`); up to 28 parts are drawn and the patch takes as many as fit, about 15, 17 or 19 (`tier` sets one) |
+| the patch | x 0.35–0.95 m, y -0.3–0.3 m: every part's centre lies in it, every centre 0.35–1.0 m from the robot base |
+| the target | a part on the target list (below) that can turn by 45° (it does not look the same turned by 45° or less), its start in x 0.5–0.8 m, y -0.15–0.15 m at any yaw |
+| the goal | in the same region, at least 0.15 m from the start and 80 mm clear of the start's footprint, turned by 45° or more (modulo the target's symmetry); start and goal keep 15 mm from every other part, and at least one part comes within 30 mm of the goal |
+| the other parts | parts on the clutter list at least 30 mm high and 60 mm wide, a shape class drawn first, no part twice |
+| no clean path | see below; a layout that fails is drawn again (up to 6 times), then the next sub-seed |
+| pile | `pile.parts` more parts resting on the others (now 0: a single layer) |
+| edges | every footprint 50 mm in from the table's edges |
 | `control` | an optional joint speed cap, as bin-picking's |
 | `rules` | any rule threshold above |
+
+The no-clean-path check: the table is cut into 2 mm cells; a disc inside the target's footprint (whatever its turn)
+must not be able to go from the start to the goal through cells whose centres keep the disc's radius plus 10 mm from
+every other part's footprint. So every way of the target to its goal comes within 10 mm of another part. The exact
+check is in [spec.md](spec.md).
 
 ## The parts
 

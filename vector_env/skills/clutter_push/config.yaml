@@ -27,7 +27,7 @@ cell:
   park: {x: -4.0, dx: 0.25, z: 2.0}
 
 limits:
-  parts_total: [1, 16]
+  parts_total: [1, 64]
   robot_q_margin: 0.05
 
 fill:
