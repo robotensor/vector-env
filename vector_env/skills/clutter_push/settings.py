@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -29,6 +30,13 @@ def _cell() -> dict:
 
 def cell_config() -> dict:
     return _cell()
+
+
+@lru_cache(None)
+def part_lists() -> dict:
+    """parts.json: the parts that passed the push test (`targets`: id -> {face: symmetry order}) and the rest test
+    (`clutter`: class -> id -> [faces]); written by `python -m vector_env.skills.clutter_push.pushtest`."""
+    return json.loads((HERE / "parts.json").read_text())
 
 
 def js_dir() -> Path:

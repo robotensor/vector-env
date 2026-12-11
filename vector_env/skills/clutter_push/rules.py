@@ -5,7 +5,7 @@ import copy
 
 from .settings import cell_config
 
-OUTCOMES = ("success", "lifted", "pinched", "disturbed", "timed_out")
+OUTCOMES = ("success", "lifted", "pinched", "dropped", "disturbed", "timed_out")
 FAILURES = OUTCOMES[1:]
 PHYSICS_ERROR = "physics_error"
 

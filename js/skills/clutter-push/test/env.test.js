@@ -23,7 +23,7 @@ test('settle gives the scene\'s checkpoint and state hash', { skip: SKIP }, () =
   assert.ok(s.poses.every((p) => p.length === 7));
 });
 
-for (const name of ['success', 'lifted', 'pinched', 'disturbed', 'timed_out']) {
+for (const name of ['success', 'lifted', 'pinched', 'dropped', 'disturbed', 'timed_out']) {
   test(`a log is verified to its verdict: ${name}`, { skip: SKIP }, () => {
     const l = log(name), sc = sceneOf(l), cell = cells.get(sc);
     const r = verifyRows(cell, sc, l.rows, { claim: { marks: l.marks, outcome: name, tick: l.tick, state_hash: l.state_hash } });
@@ -54,10 +54,10 @@ test('claims that do not hold are found', { skip: SKIP }, () => {
   assert.equal(verifyRows(cell, sc, l.rows, { claim: { tick: l.tick + 1 } }).reason, 'tick_mismatch');
   assert.equal(verifyRows(cell, sc, l.rows, { claim: { action_hash: '0000000000000000' } }).reason, 'action_mismatch');
   const bent = Float64Array.from(rows);
-  bent[7 * 40] += 0.01;
+  bent[7 * 30] += 0.01;
   const r = verifyRows(cell, sc, encodeRows(bent), { hold: true, claim: { marks: l.marks } });
   assert.equal(r.reason, 'state_mismatch');
-  assert.equal(r.divergence.tick, 50);
+  assert.equal(r.divergence.tick, 40);
   assert.equal(verifyRows(cell, sc, 'abc').reason, 'malformed');
   const out = Float64Array.from(rows);
   out[6] = 2;

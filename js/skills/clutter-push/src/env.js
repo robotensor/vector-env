@@ -82,8 +82,8 @@ export function setLimit(cell, timeLimitS) {
   return cell.cfg.rules.try_s;
 }
 
-/** The fill of a new scene: the checkpoint, its state hash, the parts that left the crate, whether the parts came to
- * rest before settle_max_ticks, and every part's pose [x, y, z, qw, qx, qy, qz]. */
+/** The fill of a new scene: the checkpoint, its state hash, the parts that ended off the table (`outside`), whether
+ * the parts came to rest before settle_max_ticks, and every part's pose [x, y, z, qw, qx, qy, qz]. */
 export function settle(cell) {
   const ep = new Episode(cell);
   ep.beginFill();
@@ -107,7 +107,7 @@ export function restore(cell, scene) {
   const hash = cell.hash();
   if (hash !== scene.state_hash) throw new SceneError(`state hash ${hash} is not the scene's ${scene.state_hash}`);
   const t = scene.target;
-  if (!(Number.isInteger(t) && t >= 0 && t < cell.n) || !cell.active[t]) throw new SceneError('the target is not a part in the crate');
+  if (!(Number.isInteger(t) && t >= 0 && t < cell.n) || !cell.active[t]) throw new SceneError('the target is not a part of the scene');
   if (!cell.push || cell.push.target !== t) throw new SceneError('the target is not the scene\'s push target');
   return ep;
 }
@@ -153,7 +153,7 @@ export function verifyRows(cell, scene, rows, { timeLimitS = null, hold = false,
   const out = { format: VERIFY_FORMAT, ok: true, reason: null, detail: null, outcome: r.outcome, success: r.outcome === 'success',
                 part: r.part, tick: r.tick, t: r.t, rows: n, used: r.rows, extra: r.extra, held: r.held, budget,
                 state_hash: r.hash, action_hash, divergence: null, checked: 0, tcp_path_m: r.tcp_path_m,
-                joint_path_rad: r.joint_path_rad, crate_hits: r.crate_hits, max_move_m: r.max_move_m,
+                joint_path_rad: r.joint_path_rad, table_hits: r.table_hits, max_move_m: r.max_move_m,
                 max_lift_m: r.max_lift_m, goal_dist_m: r.goal_dist_m, goal_yaw_rad: r.goal_yaw_rad };
   if (withMarks) out.marks = r.marks;
   const bad = (reason, detail) => Object.assign(out, { ok: false, reason, detail });

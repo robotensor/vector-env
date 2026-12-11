@@ -7,7 +7,7 @@ import pytest
 from conftest import DATA, needs_bundle, scene_of
 from vector_env.skills.clutter_push import rules, verifier
 
-CASES = ("success", "lifted", "pinched", "disturbed", "timed_out")
+CASES = ("success", "lifted", "pinched", "dropped", "disturbed", "timed_out")
 
 
 def test_the_outcomes():

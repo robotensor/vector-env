@@ -10,10 +10,10 @@ import numpy as np
 
 from vector_env import __version__
 
-from . import assets, library
+from . import assets
 from .compose import SceneError, compose, footprint, gap
 from .node import sim
-from .settings import env_config
+from .settings import env_config, part_lists
 
 KEYS = ("scene_id", "seed", "xml", "meta", "checkpoint", "state_hash", "target", "goal", "env")
 SEED_TRIES = 8
@@ -23,67 +23,66 @@ def default_draw() -> dict:
     return copy.deepcopy(env_config()["draw"])
 
 
+def task_version() -> int:
+    return int(env_config()["task"]["version"])
+
+
 def merged_draw(draw: dict | None = None) -> dict:
-    """env.yaml `draw` with `draw` over it; `target` and `goal` are merged key by key."""
+    """env.yaml `draw` with `draw` over it; `place` and `goal` are merged key by key. `count` (one number) sets the
+    number of parts, else the seed picks one of `counts`."""
     D = default_draw()
     for k, v in (draw or {}).items():
-        D[k] = {**D[k], **v} if k in ("target", "goal") and isinstance(v, dict) else copy.deepcopy(v)
+        D[k] = {**D[k], **v} if k in ("place", "goal") and isinstance(v, dict) else copy.deepcopy(v)
     return D
 
 
-def settings_for(seed: int, draw: dict | None = None, bundle=None) -> dict:
-    """The scene settings of a seed: the crate, 6-15 parts of 2-6 kinds (the first kind drawn among the parts that fit
-    `target`, the others among the parts that fit the draw), the target and goal constraints, and the draw's `control`
-    and `rules`, as they are."""
+def count_for(seed: int, draw: dict | None = None) -> int:
+    """The parts of a scene: the draw's `count`, else `counts`[seed mod len(counts)] (4, 8 or 12, in turn over the
+    seeds)."""
     D = merged_draw(draw)
-    b = assets.resolve(bundle)
-    T = D["target"]
-    tids = library.ids(b, T["size_mm"], T["mid_mm"], T["thick_mm"], D["mass"])
-    gids = library.ids(b, D["size_mm"], D["mid_mm"], D["thin_mm"], D["mass"])
-    if not tids or not gids:
-        raise SceneError("no library part matches the draw")
+    if D.get("count") is not None:
+        n = D["count"]
+        if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+            raise SceneError("count must be a whole number of at least 1")
+        return n
+    c = D["counts"]
+    return int(c[int(seed) % len(c)])
+
+
+def settings_for(seed: int, draw: dict | None = None, bundle=None) -> dict:
+    """The scene settings of a seed: `count_for` parts, each lying on one of its faces; the first (the target) drawn
+    among the parts that passed the push test, the others among the parts that passed the rest test (first a shape
+    class, then a part of it), no part twice; the place and goal constraints, and the draw's `control` and `rules` as
+    they are."""
+    D = merged_draw(draw)
+    n = count_for(seed, D)
+    L = part_lists()
+    tids = sorted(L["targets"])
+    if not tids:
+        raise SceneError("no part may be the target")
     rng = np.random.default_rng([int(seed), 0xC1A7])
-    total = int(rng.integers(D["count"][0], D["count"][1] + 1))
-    kinds = int(rng.integers(D["kinds"][0], min(D["kinds"][1], total) + 1))
-    tk = tids[int(rng.integers(len(tids)))]
-    chosen = [tk] + [gids[int(i)] for i in rng.choice(len(gids), min(kinds - 1, len(gids)), replace=False)]
-    counts = np.ones(len(chosen), int) + rng.multinomial(total - len(chosen), np.full(len(chosen), 1.0 / len(chosen)))
-    parts: dict[str, int] = {}
-    for aid, n in zip(chosen, counts):
-        parts[aid] = parts.get(aid, 0) + int(n)
-    out = {"crate": D["crate"], "crate_pose": dict(D["crate_pose"]), "parts": dict(sorted(parts.items())),
-           "target_kind": tk, "push": {"target": copy.deepcopy(T), "goal": copy.deepcopy(D["goal"])}}
+    t = tids[int(rng.integers(len(tids)))]
+    tf = sorted(L["targets"][t])
+    parts = [{"id": t, "face": tf[int(rng.integers(len(tf)))]}]
+    classes = {c: sorted(i for i in ids if i != t) for c, ids in sorted(L["clutter"].items())}
+    for _ in range(n - 1):
+        live = [c for c in classes if classes[c]]
+        if not live:
+            break
+        c = live[int(rng.integers(len(live)))]
+        i = classes[c].pop(int(rng.integers(len(classes[c]))))
+        faces = L["clutter"][c][i]
+        parts.append({"id": i, "face": faces[int(rng.integers(len(faces)))]})
+    out = {"parts": parts, "push": {"place": copy.deepcopy(D["place"]), "goal": copy.deepcopy(D["goal"])}}
     for k in ("control", "rules"):
         if D.get(k):
             out[k] = copy.deepcopy(D[k])
-    out["min_parts"] = int(D["count"][0])
     return out
-
-
-def _compose(settings: dict, seed: int, bundle) -> dict:
-    """compose(), with one copy fewer of the most numerous kind (the target's last) while the parts do not fit side by
-    side, down to `min_parts`."""
-    st = copy.deepcopy(settings)
-    floor = int(st.pop("min_parts", 1))
-    while True:
-        try:
-            return compose(st, seed, bundle)
-        except SceneError as e:
-            if "do not fit side by side" not in str(e) and "of the crate floor" not in str(e):
-                raise
-            if sum(st["parts"].values()) <= floor:
-                raise SceneError(f"{e} (at {floor} parts)") from None
-            big = max(st["parts"], key=lambda a: (st["parts"][a] - (0.5 if a == st.get("target_kind") else 0), a))
-            st["parts"][big] -= 1
-            if st["parts"][big] == 0:
-                del st["parts"][big]
-                if st.get("target_kind") == big:
-                    del st["target_kind"]
 
 
 def env_info(bundle=None) -> dict:
     a = assets.info(bundle)
-    return {"version": __version__, "assets_version": a["version"], "assets_sha256": a["sha256"]}
+    return {"version": __version__, "task": task_version(), "assets_version": a["version"], "assets_sha256": a["sha256"]}
 
 
 def _mat(q) -> np.ndarray:
@@ -96,30 +95,28 @@ def _mat(q) -> np.ndarray:
 
 
 def _settled(sc: dict, s: dict) -> dict:
-    """Checks of the settled scene: every part in the crate and at rest, the target lying flat (its up axis within
-    `max_tilt` of vertical), its goal footprint still clear of the others and still far and turned enough from where it
-    came to rest. Returns where the target rests."""
+    """Checks of the settled scene: every part on the table and at rest, the target lying flat as it rests (its up axis
+    within `flat_tol` of vertical), still at least `min_dist` from its goal (less 1 cm) and the goal's footprint still
+    `clear` (less 2 mm) of every other part's. Returns where the target rests."""
     if s.get("outside"):
-        raise SceneError(f"parts {s['outside']} left the crate while settling")
+        raise SceneError(f"parts {s['outside']} left the table while settling")
     if not s.get("rested"):
         raise SceneError("the parts do not come to rest")
-    P, st = sc["meta"]["push"], sc["settings"]["push"]
+    M = sc["meta"]
+    P, G = M["push"], sc["settings"]["push"]["goal"]
     T, poses, lay = P["target"], s["poses"], {r["i"]: r for r in sc["layout"]}
     R = _mat(poses[T][3:])
-    if float((R @ np.asarray(P["up"]))[2]) < math.cos(st["target"]["max_tilt"]):
-        raise SceneError("the target does not lie flat")
+    if float((R @ np.asarray(P["up"]))[2]) < math.cos(M["config"]["rules"]["flat_tol"]):
+        raise SceneError("the target does not lie flat as it rests")
     ref = np.asarray(poses[T][:3]) + R @ np.asarray(P["ref"])
     ax = R @ np.asarray(P["axis"])
     yaw = math.atan2(float(ax[1]), float(ax[0]))
     g = P["goal"]
-    G = st["goal"]
     dist = math.hypot(g["x"] - ref[0], g["y"] - ref[1])
-    if dist < G["min_dist"]:
+    if dist < G["min_dist"] - 0.01:
         raise SceneError("the target came to rest too near its goal")
     sym = int(P["sym"])
     dyaw = abs((((g["yaw"] - yaw) * sym + math.pi) % (2 * math.pi) - math.pi) / sym)
-    if dyaw < min(G["min_yaw"], 0.8 * math.pi / sym) - 1e-6:
-        raise SceneError("the target came to rest too near its goal yaw")
     fg = footprint(lay[T]["verts"], _mat(g["quat"]), g["pos"])
     for i, pose in enumerate(poses):
         if i == T:
@@ -138,7 +135,7 @@ def generate(seed: int, draw: dict | None = None, *, settings: dict | None = Non
     """The scene of one exact seed; SceneError when its draw cannot meet the constraints."""
     bundle = assets.resolve(bundle)
     seed = int(seed)
-    sc = _compose(copy.deepcopy(settings) if settings else settings_for(seed, draw, bundle), seed, bundle)
+    sc = compose(copy.deepcopy(settings) if settings else settings_for(seed, draw, bundle), seed, bundle)
     s = sim(bundle).call({"op": "settle", "scene": {"scene_id": None, "xml": sc["xml"], "meta": sc["meta"]}})
     push = _settled(sc, s)
     g = sc["meta"]["push"]["goal"]
@@ -170,9 +167,11 @@ def seed_for(seed: int, index: int, salt: str = "") -> int:
 
 def draw_scene(seed0: int, draw: dict | None = None, *, tries: int = SEED_TRIES, generate_fn=None,
                on_error=None, bundle=None) -> tuple[dict | None, Exception | None]:
-    """The scene of the first of seed0, seed0 + 1, ... (tries of them) whose draw meets the constraints."""
+    """The scene of the first of seed0, seed0 + 1, ... (tries of them) whose draw meets the constraints; every one of
+    them has seed0's number of parts (`count_for(seed0)`)."""
     gen = generate_fn or generate
     extra = {} if bundle is None else {"bundle": assets.resolve(bundle)}
+    draw = {**(draw or {}), "count": count_for(int(seed0), draw)}
     err = None
     for k in range(int(tries)):
         try:

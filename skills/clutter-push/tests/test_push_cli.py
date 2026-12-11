@@ -11,9 +11,9 @@ def test_scene_and_verify_commands(tmp_path, capsys):
     s = json.loads(capsys.readouterr().out)
     assert s["scene_id"] == DATA["scenes"]["4"]["scene_id"] and s["state_hash"] == DATA["scenes"]["4"]["state_hash"]
     assert set(s) >= {"target", "type", "goal", "start", "dist_m", "dyaw_rad", "sym", "parts"}
-    assert cli.main(["scene", "--seed", "6"]) == 0
-    sc = json.loads(capsys.readouterr().out)
     log = DATA["logs"]["pinched"]
+    assert cli.main(["scene", "--seed", str(log["seed"])]) == 0
+    sc = json.loads(capsys.readouterr().out)
     (tmp_path / "scene.json").write_text(json.dumps(sc))
     (tmp_path / "rows.b64").write_text(log["rows"])
     assert cli.main(["verify", "--scene", str(tmp_path / "scene.json"), "--rows", str(tmp_path / "rows.b64"),

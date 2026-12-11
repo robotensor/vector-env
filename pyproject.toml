@@ -28,7 +28,7 @@ vector-env = "vector_env.command:main"
 include = ["vector_env*"]
 
 [tool.setuptools.package-data]
-vector_env = ["*.yaml", "skills/*/*.yaml", "skills/*/build/*.yaml"]
+vector_env = ["*.yaml", "skills/*/*.yaml", "skills/*/*.json", "skills/*/build/*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "skills"]
