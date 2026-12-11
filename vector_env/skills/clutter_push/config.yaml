@@ -47,6 +47,9 @@ rules:
   pinch_cos: -0.5
   disturb_m: 0.03
   table_hit_force: 75
+  tip_cos: -2
+  disturb_count_m: 0
+  disturb_count_max: 0
 
 shape:
   grid: 0.003

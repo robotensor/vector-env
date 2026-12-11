@@ -65,7 +65,9 @@ z -0.75 m.
 
 config.yaml `rules` (each scene carries them in `meta.config.rules`; vector-sim's spec says what each does):
 `pos_tol` 0.05 m, `yaw_tol` 0.1 rad, `flat_tol` 0.2 rad, `hold_s` 0.5 s, `rest_speed` 0.02 m/s, `rest_spin`
-0.3 rad/s, `lift_dz` 0.015 m, `pinch_cos` -0.5, `disturb_m` 0.03 m, `table_hit_force` 75 N.
+0.3 rad/s, `lift_dz` 0.015 m, `pinch_cos` -0.5, `disturb_m` 0.03 m, `table_hit_force` 75 N, `tip_cos` -2 (off),
+`disturb_count_m` 0 (off), `disturb_count_max` 0. env.yaml `draw.rules` sets the task-3 rules over them (now):
+`disturb_m` 0.10 m, `disturb_count_m` 0.03 m, `disturb_count_max` 2, `tip_cos` 0.707.
 
 config.yaml `fill`: every part is put `lift_gap` 0.002 m above the table at once, then the settle: up to
 `settle_max_ticks` 120, at rest below `rest_speed` 0.01 m/s for `rest_ticks` 6.
@@ -215,8 +217,8 @@ no `assets` command.
 - `test_push_parts.py`: `parts.json` is whole and comes from the bundle's candidates; the push test gives the listed
   result again for some parts that passed and some that failed; how a push is judged.
 - `test_push_verifier.py`: the recorded logs replay to their outcome, tick and hashes (each rule fires on one log:
-  `success`, `lifted`, `pinched`, `dropped` (with `disturb_m` 1 m, so a part can be pushed off the table),
-  `disturbed`, `timed_out`); the task-2 logs replay on their stored scenes to their recorded verdicts; a changed log
+  `success`, `lifted`, `pinched`, `dropped` (with `disturb_m` 1 m and the tip and count rules off, so a part can be
+  pushed off the table), `disturbed` (recorded under `disturb_m` 0.03 m, the tip and count rules off), `timed_out`); the task-2 logs replay on their stored scenes to their recorded verdicts; a changed log
   is found; probe and pin; fixed `rows_hash` and chain vectors.
 - `test_push_cli.py`: the commands and their exit codes.
 - `js/skills/clutter-push/test/env.test.js`: settle, restore, verify and probe in Node, on vector-sim's fixtures.

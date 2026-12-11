@@ -65,7 +65,7 @@ def test_drawn_scenes_meet_the_constraints():
         for a_ in range(len(polys)):
             for b_ in range(a_):
                 assert gap(polys[a_], polys[b_]) >= D["tiers"][k]["gap"] - 1e-9
-        assert m["config"]["rules"] == rules.defaults()
+        assert m["config"]["rules"] == {**rules.defaults(), **DENSE}
         assert m["config"]["rules"]["try_s"] == 60.0
         assert "goal_marker" in sc["xml"] and 'contype="0"' in sc["xml"].split('name="goal_marker"')[1].split("/>")[0]
         assert sc["env"]["task"] == scenes.task_version() == 3
@@ -96,6 +96,9 @@ def test_the_tiers_take_turns_over_the_seeds():
             scenes.count_for(1, {"tiers": bad})
 
 
+DENSE = {"disturb_m": 0.10, "disturb_count_m": 0.03, "disturb_count_max": 2, "tip_cos": 0.707}
+
+
 @needs_bundle
 def test_the_draw_settings():
     from vector_env.skills.clutter_push import assets, library
@@ -116,7 +119,7 @@ def test_the_draw_settings():
             e = sorted(library.get(b, i)["extents_m"])
             assert e[0] >= D["clutter"]["min_height"] - 1e-9 and e[1] >= D["clutter"]["min_width"] - 1e-9
         assert st["push"]["place"]["gap"] == D["tiers"][scenes.tier_for(seed)]["gap"]
-        assert "rules" not in st and "control" not in st
+        assert st["rules"] == DENSE and "control" not in st
     classes = {c for seed in range(30) for p in scenes.settings_for(seed)["parts"][1:]
                for c, ids in L["clutter"].items() if p["id"] in ids}
     assert classes == set(L["clutter"])

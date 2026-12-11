@@ -97,7 +97,7 @@ def control_settings(v) -> dict | None:
 
 def rule_settings(v) -> dict | None:
     """A scene's `rules` settings, merged over config.yaml's `rules`: only its keys, each a finite number (pinch_cos
-    in [-1, 1], the others at least 0)."""
+    in [-1, 1], tip_cos in [-2, 1] (below -1: off), disturb_count_max a whole number, the others at least 0)."""
     if v is None or v == {}:
         return None
     keys = set(config()["rules"])
@@ -105,8 +105,11 @@ def rule_settings(v) -> dict | None:
         raise SceneError(f"rules may only hold {', '.join(sorted(keys))}")
     out = {}
     for k, x in sorted(v.items()):
-        if not _num(x) or (k == "pinch_cos" and not -1 <= x <= 1) or (k != "pinch_cos" and x < 0):
-            raise SceneError(f"rules.{k} must be a number" + (" in [-1, 1]" if k == "pinch_cos" else " of at least 0"))
+        span = {"pinch_cos": (-1, 1), "tip_cos": (-2, 1)}.get(k)
+        if not _num(x) or (span and not span[0] <= x <= span[1]) or (not span and x < 0) \
+                or (k == "disturb_count_max" and x != int(x)):
+            raise SceneError(f"rules.{k} must be a number" + (f" in [{span[0]}, {span[1]}]" if span else
+                                                              " of at least 0") + (", whole" if k == "disturb_count_max" else ""))
         out[k] = float(x)
     return out
 

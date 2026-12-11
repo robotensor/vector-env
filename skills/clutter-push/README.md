@@ -23,7 +23,7 @@ A try starts from the scene's settled state and ends at the first of:
 | `pinched` | both finger pads press the target from opposite sides in the same tick |
 | `lifted` | the target rises more than 15 mm |
 | `dropped` | a part (the target too) falls off the table |
-| `disturbed` | another part moves more than 30 mm |
+| `disturbed` | another part moves more than 100 mm, more than 2 other parts move more than 30 mm, or another part tips over (its up axis more than 45° from vertical) |
 | `timed_out` | 60 s passed, or the player gave up |
 | `physics_error` | the simulation diverged |
 
