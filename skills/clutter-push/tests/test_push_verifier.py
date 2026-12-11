@@ -4,7 +4,7 @@ import struct
 
 import pytest
 
-from conftest import DATA, needs_bundle, scene_of
+from conftest import DATA, needs_bundle, scene_of, task2
 from vector_env.skills.clutter_push import rules, verifier
 
 CASES = ("success", "lifted", "pinched", "dropped", "disturbed", "timed_out")
@@ -38,6 +38,19 @@ def test_each_recorded_log_verifies_to_its_rule(push_scenes, name):
     r = verifier.verify(sc, log["rows"], time_limit_s=log.get("try_s"), claim=claim)
     assert r["ok"], r
     assert (r["outcome"], r["tick"], r["success"], r["checked"]) == (name, log["tick"], name == "success", len(log["marks"]))
+
+
+@needs_bundle
+@pytest.mark.parametrize("name", CASES)
+def test_task_2_scenes_still_replay_to_their_recorded_verdicts(name):
+    T = task2()
+    log = T["logs"][name]
+    sc = scene_of({int(k): v for k, v in T["scenes"].items()}, log)
+    assert sc["env"]["task"] == 2
+    claim = {"marks": log["marks"], "outcome": name, "tick": log["tick"], "state_hash": log["state_hash"],
+             "action_hash": verifier.rows_hash(log["rows"])}
+    r = verifier.verify(sc, log["rows"], time_limit_s=log.get("try_s"), claim=claim)
+    assert r["ok"] and (r["outcome"], r["tick"]) == (name, log["tick"]), r
 
 
 @needs_bundle
