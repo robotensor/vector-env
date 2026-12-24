@@ -143,7 +143,7 @@ def _b64(rows) -> str:
 
 
 def verify(scene: dict, rows, *, time_limit_s: float | None = None, hold: bool = False, claim: dict | None = None,
-           every: int = 1, marks: bool = False, timeout: float | None = 120, bundle=None) -> dict:
+           every: int = 1, marks: bool = False, timeout: float | None = 120, bundle=None, teleop: dict | None = None) -> dict:
     """Replays `rows` on the scene and checks `claim` (vector-verify/1). Without time_limit_s the scene's own
     (meta.config.rules.try_s)."""
     msg = {"op": "verify", "scene": _wire(scene), "rows": _b64(rows),
@@ -151,6 +151,8 @@ def verify(scene: dict, rows, *, time_limit_s: float | None = None, hold: bool =
            "hold": bool(hold), "every": int(every), "marks": bool(marks)}
     if claim:
         msg["claim"] = claim
+    if teleop:
+        msg["teleop"] = teleop
     return workers(bundle).call(msg, timeout=timeout)
 
 

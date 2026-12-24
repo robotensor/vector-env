@@ -169,7 +169,7 @@ The scene (`KEYS`): `scene_id` (`p<seed>-<state_hash[:8]>`), `seed`, `xml`, `met
 ## 4. Verify
 
 ```
-verifier.verify(scene, rows, *, time_limit_s=None, hold=False, claim=None, every=1, marks=False, bundle=None) -> dict
+verifier.verify(scene, rows, *, time_limit_s=None, hold=False, claim=None, every=1, marks=False, bundle=None, teleop=None) -> dict
 verifier.probe(scene, ticks=40, every=5, bundle=None) -> dict
 verifier.prepare(scene, bundle=None) -> bool
 verifier.pin(bundle=None) -> {skill, sim, code, mujoco, wasm}
@@ -190,6 +190,11 @@ verifier.rows_hash(rows), chain_seed(nonce, session, scene_id), chain_next(prev,
   `state_hash`; the first that differs makes `ok` false with `state_mismatch` (and `divergence`), `action_mismatch`,
   `outcome_mismatch` or `tick_mismatch`.
 - A scene whose checkpoint does not give its `state_hash`, or whose `target` is not `meta.push.target`, is refused.
+- `teleop` (`{ticks, samples}`: the console's tick records as base64 float64, 4 a tick, and the phone samples the server
+  relayed as `[[n, sample], ...]`) checks before the replay that the phone made the rows: vector-sim's `teleopRows`
+  from the scene's checkpoint, on an IK of its own. A row it does not make, or a tick that takes a sample not given
+  (or an older one than the tick before), is `not_driven`; records that do not fit the rows are `malformed`; both
+  give `teleop_tick`, the tick where the check stopped.
 
 `rows_hash` and the chain are `vector-actions/1` and `vector-console/1`, as bin-picking's.
 

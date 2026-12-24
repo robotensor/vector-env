@@ -51,7 +51,8 @@ These names and their behaviour are unchanged (old and new import paths, see the
   `ensure_pin`, `check_pin`, `pin_dir`, `for_scene`, `MISSING`,
   `AssetsError`, `ROOT`, `FORMAT`; logger name `vector_env.assets`.
 - `verifier`: `verify`, `verify_result`, `probe`, `prepare`, `pin`, `rows_hash`, `chain_seed`, `chain_next`,
-  `reset`, `FORMAT`, `CHAIN_FORMAT`.
+  `reset`, `FORMAT`, `CHAIN_FORMAT`. `verify(..., teleop=None)` checks that the phone made the rows, as clutter-push's
+  (`not_driven`, `teleop_tick`; `js/skills/bin-picking/src/verifier.js` `teleopCheck`).
 - `node`: `NodeProc`, `SimError`, `SimCrashed`, `sim`, `close_thread_sims`.
 - `settings`: `env_config`, `cell_config`, `js_dir`, `node`, `HERE`, `ROOT`.
 - `cli`: `main`, `report`, `infra_problem`, `draw_scenes`, `scene_cache`, `write_traces`, `EvalError`.

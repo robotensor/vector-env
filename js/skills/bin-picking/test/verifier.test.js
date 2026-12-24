@@ -4,6 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import { Cells, settle, replayCtrl, actionHash, verifyRows, probeScene } from '../src/index.js';
+import { restore } from '../src/env.js';
+import { IK, Teleop } from '@vector/sim';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 process.env.VECTOR_ENV_DIR ||= path.resolve(HERE, '..', '..', '..', '..');
@@ -108,4 +110,41 @@ test('a console claim with a row outside the actuator ranges is refused before t
   const poisoned = cut.map((x) => x.slice());
   poisoned[3][6] = -1e6;
   assert.notEqual(verifyRows(cell, sc, poisoned, { timeLimitS: 30 }).reason, 'out_of_range');
+});
+
+// A phone pushed away from the player with the clutch held, 1.5 samples a tick: the rows the page's Teleop makes.
+function phoneLog(cell, sc, ticks = 60) {
+  const S = new Map();
+  for (let i = 0; i < 2 * ticks; i++) {
+    S.set(500 + i, { type: 'input', n: 500 + i, s: i + 1, t: i / 30, src: 'native_ar', tr: 'normal', cf: 1, c: i >= 2, g: 0,
+                     pr: false, sn: 1, p: [0, -0.002 * i, -0.003 * i], q: [0, 0, 0, 1] });
+  }
+  const ep = restore(cell, sc);
+  ep.beginTry(sc.target);
+  const ik = new IK(cell), t = new Teleop(cell, ik), rows = [], recs = [];
+  t.begin();
+  for (let k = 0; k < ticks; k++) {
+    const n = 500 + Math.floor(1.5 * k), row = t.tick({ n, flags: 0, az: 0.5, sens: 1.5 }, S.get(n)).row;
+    rows.push(row);
+    recs.push(n, 0, 0.5, 1.5);
+    if (ep.stepTry(row)) break;
+  }
+  ik.dispose();
+  return { rows, teleop: { ticks: Buffer.from(Float64Array.from(recs).buffer).toString('base64'), samples: [...S] } };
+}
+
+test('a console log is checked against the phone samples it was made from', { skip: SKIP }, () => {
+  const { cell, sc } = setup();
+  const p = phoneLog(cell, sc);
+  const ok = verifyRows(cell, sc, p.rows, { timeLimitS: 30, hold: true, teleop: p.teleop });
+  assert.equal(ok.ok, true, ok.detail);
+  assert.equal(ok.rows, p.rows.length);
+  assert.deepEqual(ok, verifyRows(cell, sc, p.rows, { timeLimitS: 30, hold: true }), 'the check leaves the replay as it was');
+  const bad = p.rows.map((r) => r.slice());
+  bad[30][0] += 0.01;
+  const r = verifyRows(cell, sc, bad, { timeLimitS: 30, hold: true, teleop: p.teleop });
+  assert.deepEqual([r.ok, r.reason, r.teleop_tick], [false, 'not_driven', 30]);
+  const few = verifyRows(cell, sc, p.rows, { timeLimitS: 30, hold: true, teleop: { ...p.teleop, samples: p.teleop.samples.slice(0, 10) } });
+  assert.equal(few.reason, 'not_driven');
+  assert.equal(verifyRows(cell, sc, p.rows, { timeLimitS: 30, hold: true, teleop: { ticks: 'AAAA', samples: [] } }).reason, 'malformed');
 });

@@ -15,7 +15,7 @@ await lines(async (m) => {
     if (m.op === 'verify') {
       return { id, ...verifyRows(cells.get(sc), sc, m.rows, { timeLimitS: m.time_limit_s ?? null, hold: !!m.hold,
                                                                  claim: m.claim ?? null, every: m.every ?? 1,
-                                                                 withMarks: !!m.marks }) };
+                                                                 withMarks: !!m.marks, teleop: m.teleop ?? null }) };
     }
   } catch (e) {
     if (e instanceof SceneError) return { id, ok: false, reason: 'scene_error', detail: String(e.message || e) };

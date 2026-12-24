@@ -1,4 +1,4 @@
-import { replayRows, replayPicks, rowsHash, flatRows, probe as simProbe, CTRL, pickCount } from '@vector/sim';
+import { replayRows, replayPicks, rowsHash, flatRows, probe as simProbe, CTRL, pickCount, IK, teleopRows, b64ToF64 } from '@vector/sim';
 import { setLimit, restore, SceneError, outOfRange, multiPick, pickStart, sceneSummary, SCENE_DONE } from './env.js';
 
 export const VERIFY_FORMAT = 'vector-verify/1';
@@ -12,10 +12,11 @@ const markMap = (marks) => {
   return m;
 };
 
-export function verifyRows(cell, scene, rows, { timeLimitS = null, hold = false, claim = null, every = 1, withMarks = false } = {}) {
+export function verifyRows(cell, scene, rows, { timeLimitS = null, hold = false, claim = null, every = 1, withMarks = false,
+                                               teleop = null } = {}) {
   const lim = setLimit(cell, timeLimitS);
   const budget = Math.ceil(lim / cell.meta.tick_s - 1e-9) * pickCount(cell);
-  const ep0 = restore(cell, scene);
+  let ep0 = restore(cell, scene);
   let flat;
   try { flat = flatRows(rows); } catch (e) { return refuse('malformed', e.message); }
   const n = flat.length / CTRL;
@@ -23,6 +24,11 @@ export function verifyRows(cell, scene, rows, { timeLimitS = null, hold = false,
   if (claim && claim.in_range) {
     const x = outOfRange(cell, flat);
     if (x) return refuse('out_of_range', `row ${x.tick} column ${x.col + 1} is outside the actuator range`);
+  }
+  if (teleop) {
+    const t = teleopCheck(cell, scene, flat, teleop);
+    if (!t.ok) return { ...refuse(t.reason, t.detail), teleop_tick: t.tick };
+    ep0 = restore(cell, scene);
   }
   const action_hash = rowsHash(flat);
   const r = multiPick(cell) ? scenePicks(ep0, cell, scene, flat, { every, hold })
@@ -54,6 +60,21 @@ export function verifyRows(cell, scene, rows, { timeLimitS = null, hold = false,
   if (claim.tick !== undefined && claim.tick !== r.tick) return bad('tick_mismatch', `the replay ends at tick ${r.tick}, the log claims ${claim.tick}`);
   if (claim.state_hash && claim.state_hash !== r.hash) return bad('state_mismatch', 'the final state differs');
   return out;
+}
+
+// The phone made the rows (`teleop`: { ticks: base64 float64 tick records, samples: [[n, sample], ...] }), from the
+// scene's start: @vector/sim's teleopRows on an IK of its own.
+export function teleopCheck(cell, scene, flat, teleop) {
+  let ticks, samples;
+  try {
+    ticks = b64ToF64(String(teleop.ticks ?? ''));
+    samples = new Map((teleop.samples || []).map(([n, s]) => [n, s]));
+  } catch (e) {
+    return { ok: false, tick: 0, reason: 'malformed', detail: `teleop: ${e.message}` };
+  }
+  restore(cell, scene);
+  const ik = new IK(cell);
+  try { return teleopRows(cell, ik, flat, ticks, samples, { ctrl: CTRL }); } finally { ik.dispose(); }
 }
 
 function scenePicks(ep, cell, scene, flat, { every, hold }) {

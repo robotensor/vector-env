@@ -145,11 +145,13 @@ def _b64(rows) -> str:
 
 
 def verify(scene: dict, rows, *, time_limit_s: float, hold: bool = False, claim: dict | None = None, every: int = 1,
-           marks: bool = False, timeout: float | None = 120, bundle=None) -> dict:
+           marks: bool = False, timeout: float | None = 120, bundle=None, teleop: dict | None = None) -> dict:
     msg = {"op": "verify", "scene": _wire(scene), "rows": _b64(rows), "time_limit_s": float(time_limit_s),
            "hold": bool(hold), "every": int(every), "marks": bool(marks)}
     if claim:
         msg["claim"] = claim
+    if teleop:
+        msg["teleop"] = teleop
     return workers(bundle).call(msg, timeout=timeout)
 
 

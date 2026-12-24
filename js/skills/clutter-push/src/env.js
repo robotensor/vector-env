@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import readline from 'node:readline';
 import { mujoco, bundleFiles, simPin } from '@vector/sim/skills/clutter-push/src/node.js';
 import { findBundle, MISSING } from '@vector/sim/skills/clutter-push/src/bundle.js';
-import { Cell, Episode, CTRL, replayRows, rowsHash, flatRows, probe as simProbe } from '@vector/sim/skills/clutter-push/src/index.js';
+import { Cell, Episode, CTRL, replayRows, rowsHash, flatRows, b64ToF64, probe as simProbe } from '@vector/sim/skills/clutter-push/src/index.js';
+import { IK } from '@vector/sim/skills/bin-picking/src/ik.js';
+import { teleopRows } from '@vector/sim/skills/bin-picking/src/teleop.js';
 
 export const VERIFY_FORMAT = 'vector-verify/1';
 
@@ -136,7 +138,23 @@ const markMap = (marks) => {
 
 /** Replays a log of rows on a scene and checks what it claims (`claim`: marks, action_hash, outcome, tick,
  * state_hash; `in_range`: every value inside its row range). `hold` keeps the last row until the verdict. */
-export function verifyRows(cell, scene, rows, { timeLimitS = null, hold = false, claim = null, every = 1, withMarks = false } = {}) {
+// The phone made the rows (`teleop`: { ticks: base64 float64 tick records, samples: [[n, sample], ...] }), from the
+// scene's start: the bin-picking engine's teleopRows on an IK of its own.
+export function teleopCheck(cell, scene, flat, teleop) {
+  let ticks, samples;
+  try {
+    ticks = b64ToF64(String(teleop.ticks ?? ''));
+    samples = new Map((teleop.samples || []).map(([n, s]) => [n, s]));
+  } catch (e) {
+    return { ok: false, tick: 0, reason: 'malformed', detail: `teleop: ${e.message}` };
+  }
+  restore(cell, scene);
+  const ik = new IK(cell);
+  try { return teleopRows(cell, ik, flat, ticks, samples, { ctrl: CTRL }); } finally { ik.dispose(); }
+}
+
+export function verifyRows(cell, scene, rows, { timeLimitS = null, hold = false, claim = null, every = 1, withMarks = false,
+                                               teleop = null } = {}) {
   const lim = setLimit(cell, timeLimitS);
   const budget = Math.ceil(lim / cell.meta.tick_s - 1e-9);
   restore(cell, scene);
@@ -147,6 +165,11 @@ export function verifyRows(cell, scene, rows, { timeLimitS = null, hold = false,
   if (claim && claim.in_range) {
     const x = outOfRange(cell, flat);
     if (x) return refuse('out_of_range', `row ${x.tick} column ${x.col + 1} is outside the actuator range`);
+  }
+  if (teleop) {
+    const t = teleopCheck(cell, scene, flat, teleop);
+    if (!t.ok) return { ...refuse(t.reason, t.detail), teleop_tick: t.tick };
+    restore(cell, scene);
   }
   const action_hash = rowsHash(flat);
   const r = replayRows(cell, { checkpoint: scene.checkpoint, target: scene.target }, flat, { every, hold });

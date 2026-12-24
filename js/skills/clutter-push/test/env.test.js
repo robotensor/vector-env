@@ -5,6 +5,8 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Cells, settle, restore, verifyRows, probeScene, SceneError, simPin } from '../src/env.js';
 import { decodeRows, encodeRows } from '@vector/sim/skills/clutter-push/src/index.js';
+import { IK } from '@vector/sim/skills/bin-picking/src/ik.js';
+import { Teleop } from '@vector/sim/skills/bin-picking/src/teleop.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 process.env.VECTOR_ENV_DIR ||= path.resolve(HERE, '..', '..', '..', '..');
@@ -98,4 +100,33 @@ test('the bins answer line by line', { skip: SKIP }, async () => {
   assert.equal(pin.skill, 'clutter-push');
   assert.deepEqual([v.ok, v.outcome, v.tick], [true, 'timed_out', l.tick]);
   assert.deepEqual([se.ok, se.reason], [false, 'scene_error']);
+});
+
+test('a console log is checked against the phone samples it was made from', { skip: SKIP }, () => {
+  const sc = scene(SEEDS[0]), cell = cells.get(sc);
+  const S = new Map();
+  for (let i = 0; i < 90; i++) {
+    S.set(i, { type: 'input', n: i, s: i + 1, t: i / 30, src: 'native_ar', tr: 'normal', cf: 1, c: i >= 2, g: 1, pr: false, sn: 1,
+               p: [0.002 * i, 0, -0.002 * i], q: [0, 0, 0, 1] });
+  }
+  const ep = restore(cell, sc);
+  ep.beginTry(sc.target);
+  const ik = new IK(cell), t = new Teleop(cell, ik), rows = [], recs = [];
+  t.begin();
+  for (let k = 0; k < 50; k++) {
+    const n = Math.floor(1.5 * k), row = t.tick({ n, flags: 0, az: -1, sens: 1 }, S.get(n)).row;
+    rows.push(...row);
+    recs.push(n, 0, -1, 1);
+    if (ep.stepTry(row)) break;
+  }
+  ik.dispose();
+  const teleop = { ticks: Buffer.from(Float64Array.from(recs).buffer).toString('base64'), samples: [...S] };
+  const flat = Float64Array.from(rows);
+  const ok = verifyRows(cell, sc, flat, { hold: true, teleop });
+  assert.equal(ok.ok, true, ok.detail);
+  assert.deepEqual(ok, verifyRows(cell, sc, flat, { hold: true }));
+  const bad = flat.slice();
+  bad[7 * 12 + 6] = 0.2;
+  const r = verifyRows(cell, sc, bad, { hold: true, teleop });
+  assert.deepEqual([r.ok, r.reason, r.teleop_tick], [false, 'not_driven', 12]);
 });
